@@ -231,7 +231,7 @@ function ShopView() {
           </div>
         )
       })}
-      <p style={{ textAlign: 'center', fontSize: '0.7rem', color: 'var(--text3)', marginTop: 12 }}>Earn coins by training, hitting PRs, logging nutrition & completing quests.</p>
+      <p style={{ textAlign: 'center', fontSize: '0.7rem', color: 'var(--text3)', marginTop: 12 }}>Earn coins by training, hitting PRs, checking off protein days, weighing in & completing quests.</p>
     </div>
   )
 }

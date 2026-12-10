@@ -63,34 +63,6 @@ const SESSION_METS = {
   default:     5.0,
 }
 
-const EXTRA_ACTIVITY_METS = {
-  run_easy:    8.0,
-  run_moderate:10.0,
-  run_hard:   12.5,
-  walk:        3.5,
-  cycling:     8.0,
-  swimming:    7.0,
-  soccer:      8.5,
-  basketball:  8.0,
-  tennis:      7.5,
-  yoga:        3.0,
-  hiit:        9.0,
-}
-
-export const EXTRA_ACTIVITIES = [
-  { id: 'run_easy',    label: 'Easy Run',    emoji: '🏃', met: 8.0 },
-  { id: 'run_moderate',label: 'Moderate Run',emoji: '🏃', met: 10.0 },
-  { id: 'run_hard',    label: 'Hard Run',    emoji: '🏃', met: 12.5 },
-  { id: 'walk',        label: 'Walk',        emoji: '🚶', met: 3.5 },
-  { id: 'cycling',     label: 'Cycling',     emoji: '🚴', met: 8.0 },
-  { id: 'swimming',    label: 'Swimming',    emoji: '🏊', met: 7.0 },
-  { id: 'soccer',      label: 'Soccer',      emoji: '⚽', met: 8.5 },
-  { id: 'basketball',  label: 'Basketball',  emoji: '🏀', met: 8.0 },
-  { id: 'tennis',      label: 'Tennis',      emoji: '🎾', met: 7.5 },
-  { id: 'yoga',        label: 'Yoga',        emoji: '🧘', met: 3.0 },
-  { id: 'hiit',        label: 'HIIT',        emoji: '⚡', met: 9.0 },
-]
-
 /**
  * Mifflin-St Jeor BMR
  * @param {number} weightKg
@@ -110,18 +82,12 @@ function sessionBurn(session, weightKg) {
   return Math.round(met * weightKg * (mins / 60))
 }
 
-/** Calculate calorie burn for a single extra activity */
-export function activityBurn(activityId, durationMins, weightKg) {
-  const met = EXTRA_ACTIVITY_METS[activityId] ?? 5.0
-  return Math.round(met * weightKg * (durationMins / 60))
-}
-
 /**
  * Full TDEE for today, including:
  *  - Base: BMR × activity multiplier
- *  - Bonus: workout sessions today + extra activities today
+ *  - Bonus: workout sessions logged today
  */
-export function calculateTDEE(profile, todaySessions = [], todayExtraActivities = []) {
+export function calculateTDEE(profile, todaySessions = []) {
   const bwKg  = profile.unit === 'kg' ? profile.bodyweight : profile.bodyweight / 2.2046
   const htCm  = profile.unit === 'kg' ? profile.height    : profile.height    * 2.54
   const age   = profile.age   || 25
@@ -129,10 +95,9 @@ export function calculateTDEE(profile, todaySessions = [], todayExtraActivities 
   const mult  = ACTIVITY_MULTS[profile.activityLevel] ?? 1.55
   const base  = Math.round(bmr * mult)
 
-  const workoutBonus   = todaySessions.reduce((s, sess) => s + sessionBurn(sess, bwKg), 0)
-  const extraBonus     = todayExtraActivities.reduce((s, a) => s + activityBurn(a.type, a.duration, bwKg), 0)
+  const workoutBonus = todaySessions.reduce((s, sess) => s + sessionBurn(sess, bwKg), 0)
 
-  return { base, workoutBonus, extraBonus, total: base + workoutBonus + extraBonus }
+  return { base, workoutBonus, total: base + workoutBonus }
 }
 
 /** Macro split based on goal and bodyweight */
@@ -155,178 +120,122 @@ export function calculateMacroTargets(tdee, goal, bwKg, caloricMode = 'lean_bulk
   return { kcal: targetKcal, protein, carbs: Math.max(carbs, 50), fat, fiber: Math.round(targetKcal / 1000 * 14) }
 }
 
-
-// ─── LOG MACRO TOTALS ────────────────────────────────────────────────────────
-
-export function sumLogMacros(meals) {
-  let kcal = 0, protein = 0, carbs = 0, fat = 0, fiber = 0
-  for (const entries of Object.values(meals)) {
-    for (const entry of entries) {
-      kcal    += entry.macros.kcal
-      protein += entry.macros.protein
-      carbs   += entry.macros.carbs
-      fat     += entry.macros.fat
-      fiber   += entry.macros.fiber ?? 0
-    }
-  }
-  return { kcal: Math.round(kcal), protein: +protein.toFixed(1), carbs: +carbs.toFixed(1), fat: +fat.toFixed(1), fiber: +fiber.toFixed(1) }
+// ─── DATES ───────────────────────────────────────────────────────────────────
+/** YYYY-MM-DD in the user's local timezone, so an evening tap still counts for "today". */
+export function localDateStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export function macroRemaining(targets, consumed) {
-  return {
-    kcal:    Math.max(0, targets.kcal    - consumed.kcal),
-    protein: Math.max(0, targets.protein - consumed.protein),
-    carbs:   Math.max(0, targets.carbs   - consumed.carbs),
-    fat:     Math.max(0, targets.fat     - consumed.fat),
-  }
+const toKg = (profile) => {
+  const bw = profile?.bodyweight || 0
+  return profile?.unit === 'lbs' ? bw / 2.2046 : bw
 }
 
-// ─── MACRO COACHING ───────────────────────────────────────────────────────────
-// Generates a coach-style message + priority based on what's left in the budget.
-export function getMacroCoaching(targets, consumed) {
-  const rem = {
-    kcal:    targets.kcal    - consumed.kcal,
-    protein: targets.protein - consumed.protein,
-    carbs:   targets.carbs   - consumed.carbs,
-    fat:     targets.fat     - consumed.fat,
-  }
-  const proteinPct = targets.protein ? consumed.protein / targets.protein : 0
-  const kcalPct    = targets.kcal    ? consumed.kcal    / targets.kcal    : 0
+// ─── DAILY FUEL TARGETS ──────────────────────────────────────────────────────
+export const MAX_CALORIE_OFFSET = 750
+const clampOffset = (v) => Math.max(-MAX_CALORIE_OFFSET, Math.min(MAX_CALORIE_OFFSET, Math.round(Number(v) || 0)))
 
-  // Over budget
-  if (rem.kcal < -100) {
-    return { tone: 'warn', priority: null,
-      message: `You're ${Math.abs(Math.round(rem.kcal))} kcal over budget today. If you're bulking that's fine — if cutting, ease off or add a walk.` }
-  }
-
-  // Day essentially done
-  if (kcalPct >= 0.92 && proteinPct >= 0.9) {
-    return { tone: 'good', priority: null,
-      message: `Dialed in — ${Math.round(consumed.protein)}g protein and ${Math.round(consumed.kcal)} kcal. Great day. 💪` }
-  }
-
-  // Protein lagging (most important driver of muscle gain)
-  if (rem.protein > 25 && proteinPct < 0.7) {
-    const proteinKcal = Math.round(rem.protein * 4)
-    const fitsInBudget = rem.kcal >= proteinKcal
-    return { tone: 'focus', priority: 'protein',
-      message: `You're ${Math.round(rem.protein)}g protein short with ${Math.round(rem.kcal)} kcal left. ${
-        fitsInBudget
-          ? 'Prioritize lean, protein-dense foods (chicken, sardines, Greek yogurt, whey).'
-          : 'Tight on calories — go very lean: egg whites, white fish, non-fat Greek yogurt, or a whey shake.'
-      }` }
-  }
-
-  // Lots of calories left, protein ok
-  if (rem.kcal > 400 && proteinPct >= 0.7) {
-    return { tone: 'focus', priority: rem.carbs > rem.fat ? 'carbs' : 'fat',
-      message: `Protein's on track. You have ${Math.round(rem.kcal)} kcal left — fill it with ${
-        rem.carbs > rem.fat ? 'carbs to fuel training (rice, oats, fruit, injera).' : 'healthy fats (avocado, nuts, olive oil).'
-      }` }
-  }
-
-  // Close to done, small gap
-  if (rem.kcal > 0 && rem.kcal <= 400) {
-    return { tone: 'focus', priority: rem.protein > 15 ? 'protein' : 'balanced',
-      message: `Almost there — ${Math.round(rem.kcal)} kcal to go${rem.protein > 15 ? `, still need ${Math.round(rem.protein)}g protein.` : '. Finish with a balanced snack.'}` }
-  }
-
-  return { tone: 'neutral', priority: 'balanced',
-    message: `Log your meals to get personalized macro coaching for the rest of the day.` }
+export function nutritionGoalFor(profile) {
+  if (profile?.caloricMode === 'cut' || profile?.physiqueGoal === 'lean_athletic') return 'fat_loss'
+  if (profile?.physiqueGoal === 'stronger_legs') return 'strength'
+  return 'muscle'
 }
 
-
-// ─── PER-MEAL PROTEIN DISTRIBUTION ────────────────────────────────────────────
-// Muscle protein synthesis is maximized by ~0.4 g/kg per meal (leucine threshold).
-// Flags main meals that came in light so protein gets spread across the day.
-export function mealProteinCheck(todayLog, bwKg, mealsMeta) {
-  const target = +(bwKg * 0.4).toFixed(0)   // ideal protein per main meal
-  if (target <= 0) return null
-  const flagged = []
-  for (const meal of mealsMeta) {
-    if (meal.id === 'snacks') continue
-    const entries = todayLog?.meals?.[meal.id] || []
-    if (entries.length === 0) continue          // not eaten yet — don't nag
-    const p = entries.reduce((s, e) => s + (e.macros?.protein || 0), 0)
-    if (p < target * 0.6) flagged.push({ meal: meal.label, protein: Math.round(p) })
-  }
-  if (!flagged.length) return null
-  return {
-    target,
-    flagged,
-    message: `${flagged.map(f => `${f.meal} had ${f.protein}g`).join(', ')} — aim for ~${target}g protein per main meal to maximize muscle protein synthesis.`,
-  }
+/**
+ * Today's targets: formula TDEE (plus today's training burn) corrected by the
+ * weigh-in calibration offset (profile.fuel.calorieOffset), then the goal's
+ * surplus/deficit and macro split. One source of truth for Today and Fuel.
+ */
+export function dailyFuelTargets(profile, todaySessions = []) {
+  const bwKg = toKg(profile)
+  const tdee = calculateTDEE(profile, todaySessions)
+  const offset = clampOffset(profile?.fuel?.calorieOffset)
+  const maintenance = Math.max(1200, tdee.total + offset)
+  const targets = calculateMacroTargets(maintenance, nutritionGoalFor(profile), bwKg, profile?.caloricMode || 'lean_bulk')
+  return { targets, tdee, offset, maintenance, bwKg }
 }
 
-// ─── ADAPTIVE TDEE ────────────────────────────────────────────────────────────
-// The gold standard: your real maintenance = average intake − energy stored/lost
-// as bodyweight, measured over a rolling window. Falls back to null until there's
-// enough logged data (≥5 intake days + ≥2 weigh-ins spanning ≥7 days).
-export function adaptiveTDEE(nutritionLogs = {}, measurementHistory = [], unit = 'kg', windowDays = 14) {
-  const now = Date.now()
-  const intakes = []
-  for (let i = 0; i < windowDays; i++) {
-    const d = new Date(now - i * 86_400_000).toISOString().slice(0, 10)
-    const log = nutritionLogs[d]
-    if (!log) continue
-    const kcal = Object.values(log.meals || {}).flat().reduce((s, e) => s + (e.macros?.kcal || 0), 0)
-    if (kcal > 800) intakes.push(kcal)   // ignore near-empty (unlogged) days
-  }
-  const bw = measurementHistory.filter(r => r.metric === 'bodyweight').sort((a, b) => a.date.localeCompare(b.date))
-  const cutoff = new Date(now - windowDays * 86_400_000).toISOString().slice(0, 10)
-  const recentBw = bw.filter(r => r.date >= cutoff)
-  if (intakes.length < 5 || recentBw.length < 2) return null
+// ─── PROTEIN CHECK ───────────────────────────────────────────────────────────
+// A day counts when the user tapped "hit protein" (log.proteinHit). Days from
+// the old food logger still count if their logged protein reached the target.
+export function legacyProteinTargetG(profile) {
+  return Math.round((toKg(profile) || 70) * 1.6)
+}
 
-  const avgIntake = intakes.reduce((a, b) => a + b, 0) / intakes.length
-  const first = recentBw[0], last = recentBw[recentBw.length - 1]
-  const days = Math.max(1, (new Date(last.date) - new Date(first.date)) / 86_400_000)
-  if (days < 7) return null
+export function proteinHitOn(log, legacyTargetG) {
+  if (!log) return false
+  if (typeof log.proteinHit === 'boolean') return log.proteinHit
+  const grams = Object.values(log.meals || {}).flat().reduce((t, e) => t + (e?.macros?.protein || 0), 0)
+  return grams > 0 && grams >= legacyTargetG
+}
+
+/** Protein days among the given YYYY-MM-DD keys. */
+export function countProteinDays(nutritionLogs = {}, dateKeys = [], legacyTargetG) {
+  return dateKeys.reduce((n, k) => n + (proteinHitOn(nutritionLogs[k], legacyTargetG) ? 1 : 0), 0)
+}
+
+// ─── WEIGH-IN CALIBRATION ────────────────────────────────────────────────────
+// No food logging needed: if your weight trend misses the goal rate, your real
+// maintenance differs from the formula, so suggest a kcal correction.
+export const WEEKLY_GOAL_PCT = { aggressive_bulk: 0.5, lean_bulk: 0.3, maintenance: 0, cut: -0.6 }
+export const CALIBRATION_MIN_WEIGHINS = 4
+export const CALIBRATION_MIN_DAYS = 14
+const MAX_STEP = 300
+
+/**
+ * @param since  only weigh-ins on/after this YYYY-MM-DD (the last applied change)
+ * @returns {status:'collecting', count, spanDays}
+ *        | {status:'on_track'|'adjust', perWeek, goalPerWeek, kcalAdj, count, spanDays}
+ */
+export function weighInCalibration(measurementHistory = [], { caloricMode = 'lean_bulk', unit = 'kg', since = null, today = new Date(), windowDays = 28 } = {}) {
+  const todayStr = localDateStr(today)
+  const windowStart = localDateStr(new Date(today.getTime() - windowDays * 86_400_000))
+  const from = since && since > windowStart ? since : windowStart
+
+  // One point per day (latest entry wins), within the window
+  const byDate = {}
+  measurementHistory
+    .filter(r => r.metric === 'bodyweight' && r.value > 0 && r.date >= from && r.date <= todayStr)
+    .forEach(r => { byDate[r.date] = Number(r.value) })
+  const pts = Object.entries(byDate).sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, v]) => ({ x: (Date.parse(date) - Date.parse(from)) / 86_400_000, y: v }))
+
+  const count = pts.length
+  const spanDays = count ? Math.round(pts[count - 1].x - pts[0].x) : 0
+  if (count < CALIBRATION_MIN_WEIGHINS || spanDays < CALIBRATION_MIN_DAYS) return { status: 'collecting', count, spanDays }
+
+  // Least-squares slope is far less noisy than first-vs-last
+  const mx = pts.reduce((s, p) => s + p.x, 0) / count
+  const my = pts.reduce((s, p) => s + p.y, 0) / count
+  const sxy = pts.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0)
+  const sxx = pts.reduce((s, p) => s + (p.x - mx) ** 2, 0)
+  const perWeek = (sxx ? sxy / sxx : 0) * 7
+
+  const goalPerWeek = (WEEKLY_GOAL_PCT[caloricMode] ?? 0.3) / 100 * my
   const kcalPerUnit = unit === 'lbs' ? 3500 : 7700
-  const changePerDay = (last.value - first.value) / days
-  const tdee = Math.round(avgIntake - changePerDay * kcalPerUnit)
-  const confidence = Math.min(1, intakes.length / 14)
+  const raw = Math.round(((goalPerWeek - perWeek) * kcalPerUnit / 7) / 50) * 50
+  const kcalAdj = Math.max(-MAX_STEP, Math.min(MAX_STEP, raw))
+
   return {
-    tdee: Math.max(1200, tdee),
-    avgIntake: Math.round(avgIntake),
-    changePerDay: +changePerDay.toFixed(3),
-    daysLogged: intakes.length,
-    confidence: +confidence.toFixed(2),
-  }
-}
-
-// Blend Mifflin estimate with adaptive (weighted by how much data exists)
-export function effectiveTDEE(estimate, adaptive) {
-  if (!adaptive) return { value: estimate, source: 'estimate', confidence: 0 }
-  const c = adaptive.confidence
-  return { value: Math.round(estimate * (1 - c) + adaptive.tdee * c), source: c >= 0.7 ? 'adaptive' : 'blended', confidence: c, adaptive }
-}
-
-// ─── CALORIE AUTO-CALIBRATION ─────────────────────────────────────────────────
-// Compares actual bodyweight trend vs the goal and suggests a kcal adjustment.
-export function calorieCalibration(measurementHistory = [], targets, caloricMode = 'lean_bulk', unit = 'kg') {
-  const bw = measurementHistory.filter(r => r.metric === 'bodyweight').sort((a, b) => a.date.localeCompare(b.date))
-  if (bw.length < 2) return null
-  const first = bw[0], last = bw[bw.length - 1]
-  const days = Math.max(1, (new Date(last.date) - new Date(first.date)) / 86_400_000)
-  if (days < 10) return null  // need ~1.5+ weeks of data
-  const perWeek = (last.value - first.value) / (days / 7)
-  const bwNow = last.value
-  const pctWeek = perWeek / bwNow * 100
-
-  // target weekly change by mode (% of bodyweight)
-  const goalPct = { aggressive_bulk: 0.5, lean_bulk: 0.3, maintenance: 0, cut: -0.6 }[caloricMode] ?? 0.3
-  const diff = pctWeek - goalPct  // + = gaining too fast, - = too slow
-  const kcalPerUnit = unit === 'kg' ? 7700 : 3500
-  // kcal adjustment ≈ (goal - actual)%/wk * bw * kcal/unit / 7 days
-  const kcalAdj = Math.round(((goalPct - pctWeek) / 100 * bwNow * kcalPerUnit) / 7 / 50) * 50
-
-  if (Math.abs(kcalAdj) < 75) return { onTrack: true, message: `On track — gaining ${perWeek > 0 ? '+' : ''}${perWeek.toFixed(2)}${unit}/wk, right where you want to be.`, perWeek: +perWeek.toFixed(2) }
-  const dir = kcalAdj > 0 ? 'increase' : 'reduce'
-  return {
-    onTrack: false,
+    status: Math.abs(kcalAdj) < 100 ? 'on_track' : 'adjust',
     perWeek: +perWeek.toFixed(2),
+    goalPerWeek: +goalPerWeek.toFixed(2),
     kcalAdj,
-    newTarget: targets ? Math.max(1200, targets.kcal + kcalAdj) : null,
-    message: `You're trending ${perWeek > 0 ? '+' : ''}${perWeek.toFixed(2)}${unit}/wk (goal ≈ ${(goalPct/100*bwNow).toFixed(2)}${unit}/wk). ${dir === 'increase' ? 'Add' : 'Cut'} ~${Math.abs(kcalAdj)} kcal/day${targets ? ` → ${Math.max(1200, targets.kcal + kcalAdj)} kcal` : ''}.`,
+    count,
+    spanDays,
   }
+}
+
+/**
+ * Weigh-ins before the last calorie change (applied offset or new caloric
+ * mode) reflect the old intake, so calibration only looks after that date.
+ */
+export function calibrationSince(profile) {
+  const f = profile?.fuel || {}
+  return [f.offsetSince, f.modeSince].filter(Boolean).sort().pop() || null
+}
+
+/** New stored offset after accepting a suggestion. */
+export function applyCalibration(currentOffset, kcalAdj) {
+  return clampOffset((currentOffset || 0) + kcalAdj)
 }

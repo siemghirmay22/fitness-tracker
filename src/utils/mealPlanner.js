@@ -1,7 +1,7 @@
 // ════════════════════════════════════════════════════════════════════════════
 //  Meal planning & food recommendation — everything that needs the full food DB.
 //  Split out of nutrition.js so the 1,300-item database loads only with the
-//  Nutrition tab, keeping the app's initial bundle small.
+//  Fuel panel, keeping the app's initial bundle small.
 // ════════════════════════════════════════════════════════════════════════════
 import { FOODS, FOOD_INDEX, getFoodMacros } from '../data/foods.js'
 import { dietaryFilter } from './nutrition.js'
@@ -245,32 +245,4 @@ export function findClosestFoods(target, prefs = {}, n = 6) {
     out.push({ food, grams: g, macros: m, err: +err.toFixed(1) })
   }
   return out.sort((a, b) => a.err - b.err).slice(0, n)
-}
-
-// ─── FOOD PATTERN DETECTION (last 7 days) ─────────────────────────────────────
-export function detectFoodPatterns(nutritionLogs = {}) {
-  const now = Date.now()
-  const catCount = {}, foodCount = {}
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(now - i * 86_400_000).toISOString().slice(0, 10)
-    const log = nutritionLogs[d]
-    if (!log) continue
-    Object.values(log.meals || {}).flat().forEach(e => {
-      foodCount[e.foodId] = (foodCount[e.foodId] || 0) + 1
-      const f = FOOD_INDEX.get(e.foodId)
-      if (f) catCount[f.category] = (catCount[f.category] || 0) + 1
-    })
-  }
-  const insights = []
-  if ((catCount.fast_food || 0) >= 4)
-    insights.push({ icon: '🍔', text: `You've logged fast food ${catCount.fast_food}× this week. Try swapping one for a home-cooked high-protein meal — your waistline and recovery will thank you.` })
-  const repeated = Object.entries(foodCount).filter(([, c]) => c >= 5)
-  if (repeated.length) {
-    const f = FOOD_INDEX.get(repeated[0][0])
-    if (f) insights.push({ icon: '🔁', text: `${f.name} ${repeated[0][1]}× this week — great consistency, but rotate in other foods for a wider micronutrient spread.` })
-  }
-  const veg = (catCount.vegetable || 0) + (catCount.fruit || 0)
-  if (Object.keys(catCount).length > 0 && veg < 4)
-    insights.push({ icon: '🥦', text: `Only ${veg} fruit/veg servings logged this week. Add more for fiber, micros and digestion.` })
-  return insights
 }

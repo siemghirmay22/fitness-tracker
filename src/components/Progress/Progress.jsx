@@ -8,6 +8,7 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { IconPlus, IconCheck, IconArrowDown } from '../shared/Icons.jsx'
 import { e1rmTrend, topTrackedExercises, detectPlateau, weeklyVolumeSeries, bestWorstWeeks, gainRate, projectStrength, computePRs, exerciseDetail } from '../../utils/analytics.js'
 import { currentStreak } from '../../utils/streak.js'
+import { localDateStr } from '../../utils/nutrition.js'
 import CheckInModal from './CheckInModal.jsx'
 import EditMeasurementModal from './EditMeasurementModal.jsx'
 import ExerciseDetailModal from './ExerciseDetailModal.jsx'
@@ -335,7 +336,7 @@ export default function Progress() {
   const [editing, setEditing] = useState(null) // { metric, label, currentValue, unit, type }
 
   const handleSaveEdit = (metric, newValue) => {
-    const today = new Date().toISOString().slice(0,10)
+    const today = localDateStr()
     const unit  = profile.unit === 'kg' ? (editing.type === 'body' ? 'cm' : 'kg') : (editing.type === 'body' ? 'in' : 'lbs')
     // Log to history
     addMeasurementEntry({ id: uuidv4(), date: today, metric, value: newValue, unit })
@@ -430,7 +431,11 @@ export default function Progress() {
   const caloricMode   = profile.caloricMode || 'lean_bulk'
   const caloricMeta   = CALORIC_MODES.find(c => c.id === caloricMode) || CALORIC_MODES[1]
 
-  const setCaloricMode = (id) => setProfile({ ...profile, caloricMode: id })
+  // Restart weigh-in calibration from today: older weigh-ins reflect the old intake
+  const setCaloricMode = (id) => {
+    if (id === caloricMode) return
+    setProfile({ ...profile, caloricMode: id, fuel: { ...(profile.fuel || {}), modeSince: localDateStr() } })
+  }
 
   return (
     <div className="page fade-in">

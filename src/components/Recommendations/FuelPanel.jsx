@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../../store/useStore.js'
-import { calculateTDEE, calculateMacroTargets, adaptiveTDEE, effectiveTDEE } from '../../utils/nutrition.js'
+import { dailyFuelTargets } from '../../utils/nutrition.js'
 import { generateMealPlan, getSmartPicks } from '../../utils/mealPlanner.js'
 
 const TODAY = new Date().toISOString().slice(0, 10)
@@ -9,21 +9,13 @@ const TODAY = new Date().toISOString().slice(0, 10)
 // No logging. It answers one question well: "what should I eat today to hit my
 // goal?" — periodized for training vs rest days, with a generated blueprint.
 export default function FuelPanel() {
-  const { profile, sessions, nutritionLogs, measurementHistory } = useStore()
+  const { profile, sessions } = useStore()
   const trainedToday = sessions.some(s => (s.date || '').slice(0, 10) === TODAY)
   const [dayType, setDayType] = useState(trainedToday ? 'training' : 'training') // default optimistic
   const [plan, setPlan] = useState(null)
 
-  const bwKg = profile?.unit === 'kg' ? profile.bodyweight : profile.bodyweight / 2.2046
-
-  // TDEE: estimate + any adaptive signal from legacy logs/weigh-ins
-  const tdee = calculateTDEE(profile, sessions.filter(s => (s.date || '').slice(0, 10) === TODAY), [])
-  const adaptive = useMemo(() => adaptiveTDEE(nutritionLogs, measurementHistory, profile?.unit), [nutritionLogs, measurementHistory, profile?.unit])
-  const effT = effectiveTDEE(tdee.total, adaptive)
-
-  const goal = (profile?.caloricMode === 'cut' || profile?.physiqueGoal === 'lean_athletic') ? 'fat_loss'
-    : profile?.physiqueGoal === 'stronger_legs' ? 'strength' : 'muscle'
-  const base = calculateMacroTargets(effT.value, goal, bwKg, profile?.caloricMode || 'lean_bulk')
+  // Same targets as Today: formula TDEE + weigh-in calibration offset
+  const { targets: base, offset, bwKg } = dailyFuelTargets(profile, sessions.filter(s => (s.date || '').slice(0, 10) === TODAY))
 
   // Carb periodization: training days fuel the work; rest days favor recovery.
   const isTraining = dayType === 'training'
@@ -65,7 +57,7 @@ export default function FuelPanel() {
       <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginBottom: 12, lineHeight: 1.5 }}>
         {isTraining ? `Carbs up ~15% to fuel the session — biggest carb meals before/after training.` : `Carbs trimmed ~20% on rest; protein stays high for repair.`}
         {' '}Aim ~<strong style={{ color: 'var(--text2)' }}>{perMeal}g protein per main meal</strong> (muscle-protein-synthesis threshold).
-        {effT.source !== 'estimate' && ' · adaptive TDEE in use'}
+        {offset !== 0 && ` · includes ${offset > 0 ? '+' : '−'}${Math.abs(offset)} kcal from your weigh-in trend`}
       </div>
 
       {/* Day blueprint */}

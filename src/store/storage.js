@@ -19,21 +19,31 @@ function set(key, val) {
   localStorage.setItem(key, JSON.stringify(val))
 }
 
+function sortSessionsNewestFirst(sessions) {
+  return [...sessions].sort((a, b) => {
+    const aTime = Date.parse(a.date)
+    const bTime = Date.parse(b.date)
+    return (Number.isFinite(bTime) ? bTime : 0) - (Number.isFinite(aTime) ? aTime : 0)
+  })
+}
+
 export const storage = {
   getProfile: () => get(KEYS.PROFILE),
   setProfile: (p) => set(KEYS.PROFILE, p),
 
-  getSessions: () => get(KEYS.SESSIONS) || [],
-  setSessions: (s) => set(KEYS.SESSIONS, s),
+  getSessions: () => sortSessionsNewestFirst(get(KEYS.SESSIONS) || []),
+  setSessions: (s) => set(KEYS.SESSIONS, sortSessionsNewestFirst(s)),
   addSession: (session) => {
     const sessions = storage.getSessions()
-    sessions.unshift(session)
-    storage.setSessions(sessions)
+    storage.setSessions([...sessions, session])
   },
   updateSession: (id, updates) => {
     const sessions = storage.getSessions()
     const idx = sessions.findIndex(s => s.id === id)
-    if (idx !== -1) { sessions[idx] = { ...sessions[idx], ...updates }; storage.setSessions(sessions) }
+    if (idx !== -1) {
+      sessions[idx] = { ...sessions[idx], ...updates }
+      storage.setSessions(sessions)
+    }
   },
   deleteSession: (id) => {
     storage.setSessions(storage.getSessions().filter(s => s.id !== id))
@@ -53,41 +63,19 @@ export const storage = {
   getGoals: () => get(KEYS.GOALS) || {},
   setGoals: (g) => set(KEYS.GOALS, g),
 
-  // Nutrition logs: { [dateStr]: { meals: {breakfast,lunch,dinner,snacks}, extraActivities } }
+  // Nutrition logs: { [dateStr]: { proteinHit?, meals?, extraActivities? } } (meals/activities = legacy logger data)
   getNutritionLogs: () => get(KEYS.NUTRITION) || {},
-  getNutritionLog: (dateStr) => (get(KEYS.NUTRITION) || {})[dateStr] || { meals: { breakfast: [], lunch: [], dinner: [], snacks: [] }, extraActivities: [] },
   setNutritionLog: (dateStr, log) => {
     const all = get(KEYS.NUTRITION) || {}
     all[dateStr] = log
     set(KEYS.NUTRITION, all)
   },
-  addFoodEntry: (dateStr, meal, entry) => {
+  // Daily protein check: { proteinHit: true|false } merged into that day's log
+  // (keeps any legacy meals from the old food logger intact).
+  setProteinHit: (dateStr, hit) => {
     const all = get(KEYS.NUTRITION) || {}
-    if (!all[dateStr]) all[dateStr] = { meals: { breakfast: [], lunch: [], dinner: [], snacks: [] }, extraActivities: [] }
-    if (!all[dateStr].meals[meal]) all[dateStr].meals[meal] = []
-    all[dateStr].meals[meal].push(entry)
+    all[dateStr] = { ...(all[dateStr] || {}), proteinHit: hit }
     set(KEYS.NUTRITION, all)
-  },
-  removeFoodEntry: (dateStr, meal, entryId) => {
-    const all = get(KEYS.NUTRITION) || {}
-    if (all[dateStr]?.meals?.[meal]) {
-      all[dateStr].meals[meal] = all[dateStr].meals[meal].filter(e => e.id !== entryId)
-      set(KEYS.NUTRITION, all)
-    }
-  },
-  addExtraActivity: (dateStr, activity) => {
-    const all = get(KEYS.NUTRITION) || {}
-    if (!all[dateStr]) all[dateStr] = { meals: { breakfast: [], lunch: [], dinner: [], snacks: [] }, extraActivities: [] }
-    if (!all[dateStr].extraActivities) all[dateStr].extraActivities = []
-    all[dateStr].extraActivities.push(activity)
-    set(KEYS.NUTRITION, all)
-  },
-  removeExtraActivity: (dateStr, actId) => {
-    const all = get(KEYS.NUTRITION) || {}
-    if (all[dateStr]?.extraActivities) {
-      all[dateStr].extraActivities = all[dateStr].extraActivities.filter(a => a.id !== actId)
-      set(KEYS.NUTRITION, all)
-    }
   },
 
   // Measurement history: [{ id, date, metric, value, unit }]
@@ -102,11 +90,9 @@ export const storage = {
     storage.setMeasurementHistory(storage.getMeasurementHistory().filter(e => e.id !== id))
   },
 
-  // Recipes: [{ id, name, emoji, servings, ingredients[], totals, perServing }]
+  // Recipes (legacy, read-only): kept so old data still syncs and exports
   getRecipes: () => get(KEYS.RECIPES) || [],
   setRecipes: (r) => set(KEYS.RECIPES, r),
-  addRecipe: (recipe) => { const r = storage.getRecipes(); r.unshift(recipe); storage.setRecipes(r) },
-  deleteRecipe: (id) => storage.setRecipes(storage.getRecipes().filter(x => x.id !== id)),
 
   // Custom exercises: [{ id, name, primary, secondary, category, equipment, custom:true }]
   getCustomExercises: () => get(KEYS.CUSTOM_EX) || [],

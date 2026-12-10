@@ -1,4 +1,5 @@
 import { IconCheck } from '../shared/Icons.jsx'
+import { ADJUSTABLE_DUMBBELL_LEVELS, dumbbellLevelLabel, dumbbellLevelWeight } from '../../utils/dumbbellLevels.js'
 
 const SET_TYPES = ['normal', 'drop', 'amrap', 'failure']
 const SET_TYPE_META = {
@@ -25,7 +26,7 @@ function platesPerSide(target, unit = 'kg') {
   return out
 }
 
-export default function SetRow({ set, idx, onUpdate, onDelete, onSetComplete, suggestedWeight, showPlates, unit = 'kg' }) {
+export default function SetRow({ set, idx, onUpdate, onDelete, onSetComplete, suggestedWeight, showPlates, unit = 'kg', equipment, adjustableDumbbells }) {
   const plates = showPlates && set.weight > 0 ? platesPerSide(set.weight, unit) : null
   const type = set.type || 'normal'
   const meta = SET_TYPE_META[type]
@@ -50,7 +51,7 @@ export default function SetRow({ set, idx, onUpdate, onDelete, onSetComplete, su
             placeholder={suggestedWeight ? String(suggestedWeight) : '0'}
             value={set.weight || ''}
             style={{ padding: '8px 36px 8px 10px', fontSize: '0.9375rem', background: set.done ? 'rgba(34,197,94,0.08)' : undefined }}
-            onChange={e => onUpdate({ ...set, weight: Math.min(2000, Math.max(0, parseFloat(e.target.value) || 0)) })}
+            onChange={e => onUpdate({ ...set, weight: Math.min(2000, Math.max(0, parseFloat(e.target.value) || 0)), dumbbellLevel: null })}
           />
           <span style={{ right: 8, fontSize: '0.75rem', position: 'absolute', top: '50%', transform: 'translateY(-50%)', color: 'var(--text3)', pointerEvents: 'none' }}>{unit}</span>
         </div>
@@ -97,6 +98,39 @@ export default function SetRow({ set, idx, onUpdate, onDelete, onSetComplete, su
       {plates && (
         <div style={{ gridColumn: '2 / 5', fontSize: '0.7rem', color: 'var(--text3)', marginBottom: 8, paddingLeft: 4 }}>
           🏋️ Per side: {plates.length ? plates.map(p => `${p}`).join(' + ') + ` ${unit}` : `just the bar (${plateConfig(unit).bar}${unit})`}
+        </div>
+      )}
+      {equipment === 'dumbbell' && adjustableDumbbells && (
+        <div style={{ margin: '2px 0 10px 36px' }}>
+          <label htmlFor={`db-level-${set.id}`} style={{ display: 'block', fontSize: '0.65rem', color: 'var(--text3)', marginBottom: 4 }}>
+            Adjustable dumbbell setting
+          </label>
+          <select
+            id={`db-level-${set.id}`}
+            className="input"
+            value={set.dumbbellLevel || ''}
+            onChange={e => {
+              const level = Number(e.target.value) || null
+              onUpdate({
+                ...set,
+                dumbbellLevel: level,
+                ...(level ? { weight: dumbbellLevelWeight(level, unit) } : {}),
+              })
+            }}
+            style={{ width: '100%', padding: '8px 10px', fontSize: '0.8rem' }}
+          >
+            <option value="">Manual weight</option>
+            {ADJUSTABLE_DUMBBELL_LEVELS.map(setting => (
+              <option key={setting.level} value={setting.level}>
+                Level {setting.level} · ~{setting.pounds} lb each / ~{setting.pounds * 2} lb pair
+              </option>
+            ))}
+          </select>
+          {set.dumbbellLevel && (
+            <div style={{ fontSize: '0.68rem', color: 'var(--text3)', marginTop: 4 }}>
+              {dumbbellLevelLabel(set.dumbbellLevel)} · logged per dumbbell
+            </div>
+          )}
         </div>
       )}
     </>

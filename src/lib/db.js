@@ -14,6 +14,23 @@ export async function loadUserData(userId) {
     supabase.from('routines').select('data').eq('user_id', userId).maybeSingle(),
   ])
 
+  const queryResults = [
+    ['profile', profileRes],
+    ['workout sessions', sessionsRes],
+    ['check-ins', checkinsRes],
+    ['goals', goalsRes],
+    ['nutrition logs', nutritionRes],
+    ['measurement history', mhistoryRes],
+    ['recipes', recipesRes],
+    ['custom exercises', customExRes],
+    ['routines', routinesRes],
+  ]
+  const failedQuery = queryResults.find(([, result]) => result.error)
+  if (failedQuery) {
+    const [label, result] = failedQuery
+    throw new Error(`Failed to load ${label} from Supabase: ${result.error.message}`, { cause: result.error })
+  }
+
   return {
     profile:            profileRes.data?.data    || null,
     sessions:           (sessionsRes.data  || []).map(s => ({ id: s.id, ...s.data })),
@@ -25,6 +42,18 @@ export async function loadUserData(userId) {
     customExercises:    customExRes.data?.data || [],
     routines:           routinesRes.data?.data || [],
   }
+}
+
+export function hasRemoteData(remote) {
+  return Boolean(remote.profile)
+    || remote.sessions.length > 0
+    || remote.checkins.length > 0
+    || Object.keys(remote.goals).length > 0
+    || Object.keys(remote.nutritionLogs).length > 0
+    || remote.measurementHistory.length > 0
+    || remote.recipes.length > 0
+    || remote.customExercises.length > 0
+    || remote.routines.length > 0
 }
 
 // ─── Write helpers (all fire-and-forget safe) ─────────────────────────────────
@@ -189,5 +218,5 @@ export async function uploadLocalData(userId, { profile, sessions, checkins, goa
   if (recipes.length > 0)              ops.push(saveRecipes(userId, recipes))
   if (customExercises.length > 0)      ops.push(saveCustomExercises(userId, customExercises))
   if (routines.length > 0)             ops.push(saveRoutines(userId, routines))
-  await Promise.allSettled(ops)
+  await Promise.all(ops)
 }

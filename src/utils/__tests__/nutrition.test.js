@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   calculateBMR, calculateMacroTargets, calculateTDEE,
   dietaryFilter,
-  adaptiveTDEE, effectiveTDEE, calorieCalibration, mealProteinCheck,
+  localDateStr, dailyFuelTargets, proteinHitOn, countProteinDays, legacyProteinTargetG,
+  weighInCalibration, calibrationSince, applyCalibration, MAX_CALORIE_OFFSET,
 } from '../nutrition.js'
 import { findClosestFoods, getSmartPicks, generateMealPlan } from '../mealPlanner.js'
 
@@ -24,8 +25,8 @@ describe('BMR & macro targets', () => {
 describe('TDEE does not double-count exercise', () => {
   it('NEAT base + logged training added on top', () => {
     const profile = { bodyweight: 80, height: 180, age: 25, gender: 'male', unit: 'kg', activityLevel: 'moderate' }
-    const base = calculateTDEE(profile, [], [])
-    const withWorkout = calculateTDEE(profile, [{ sessionType: 'standard', duration: 60 }], [])
+    const base = calculateTDEE(profile, [])
+    const withWorkout = calculateTDEE(profile, [{ sessionType: 'standard', duration: 60 }])
     expect(withWorkout.total).toBeGreaterThan(base.total)
     expect(withWorkout.workoutBonus).toBeGreaterThan(0)
     // moderate NEAT multiplier should be modest (≤1.4), leaving room for added training
@@ -76,35 +77,94 @@ describe('smart picks', () => {
   })
 })
 
-describe('adaptive TDEE', () => {
-  it('needs enough data, else null', () => {
-    expect(adaptiveTDEE({}, [], 'kg')).toBeNull()
+// Build daily weigh-ins ending today: value(dayIndex) where 0 = oldest
+const today = new Date(2026, 11, 10)
+function weighIns(days, valueAt, every = 1) {
+  const out = []
+  for (let i = 0; i < days; i += every) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1 - i))
+    out.push({ metric: 'bodyweight', date: localDateStr(d), value: valueAt(i) })
+  }
+  return out
+}
+
+describe('weigh-in calorie calibration', () => {
+  it('collects data until there are enough weigh-ins over enough days', () => {
+    const r = weighInCalibration(weighIns(7, () => 80), { today })
+    expect(r.status).toBe('collecting')
+    expect(r.count).toBe(7)
+    expect(weighInCalibration([], { today }).status).toBe('collecting')
   })
-  it('computes maintenance below intake when gaining', () => {
-    const now = Date.now(), logs = {}
-    for (let i = 0; i < 12; i++) logs[new Date(now - i*86400000).toISOString().slice(0,10)] = { meals: { l: [{ macros: { kcal: 2800 } }] } }
-    const mh = [
-      { metric: 'bodyweight', date: new Date(now - 12*86400000).toISOString().slice(0,10), value: 80 },
-      { metric: 'bodyweight', date: new Date(now).toISOString().slice(0,10), value: 80.6 },
-    ]
-    const a = adaptiveTDEE(logs, mh, 'kg')
-    expect(a.tdee).toBeLessThan(a.avgIntake)   // gaining → real TDEE below intake
-    expect(a.confidence).toBeGreaterThan(0.5)
+
+  it('is on track when the trend matches the goal rate', () => {
+    // lean bulk goal ≈ +0.3%/wk of 80 kg = 0.24 kg/wk
+    const r = weighInCalibration(weighIns(21, i => 80 + i * (0.24 / 7)), { caloricMode: 'lean_bulk', unit: 'kg', today })
+    expect(r.status).toBe('on_track')
+    expect(r.perWeek).toBeCloseTo(0.24, 1)
   })
-  it('effectiveTDEE blends by confidence', () => {
-    expect(effectiveTDEE(2600, null).source).toBe('estimate')
-    const blended = effectiveTDEE(2600, { tdee: 2400, confidence: 0.86 })
-    expect(blended.value).toBeGreaterThan(2400)
-    expect(blended.value).toBeLessThan(2600)
+
+  it('suggests more calories when a bulk stalls, fewer when gaining too fast', () => {
+    const flat = weighInCalibration(weighIns(21, () => 80), { caloricMode: 'lean_bulk', unit: 'kg', today })
+    expect(flat.status).toBe('adjust')
+    expect(flat.kcalAdj).toBeGreaterThan(0)
+
+    const fast = weighInCalibration(weighIns(21, i => 80 + i * 0.15), { caloricMode: 'lean_bulk', unit: 'kg', today })
+    expect(fast.kcalAdj).toBeLessThan(0)
+    expect(fast.kcalAdj).toBeGreaterThanOrEqual(-300)   // one step is capped
+  })
+
+  it('suggests fewer calories when a cut is not losing weight', () => {
+    const r = weighInCalibration(weighIns(21, () => 180, 2), { caloricMode: 'cut', unit: 'lbs', today })
+    expect(r.status).toBe('adjust')
+    expect(r.kcalAdj).toBeLessThan(0)
+  })
+
+  it('ignores weigh-ins from before the last calorie change', () => {
+    const history = weighIns(21, () => 80)
+    const since = localDateStr(new Date(2026, 11, 5))
+    expect(weighInCalibration(history, { today, since }).status).toBe('collecting')
+  })
+
+  it('uses one point per day (latest entry wins)', () => {
+    const history = [...weighIns(13, () => 80, 3), { metric: 'bodyweight', date: localDateStr(today), value: 81 }]   // days 12,9,6,3,0 + a second entry today
+    expect(weighInCalibration(history, { today }).count).toBe(5)
+  })
+
+  it('calibrationSince picks the latest change, applyCalibration clamps', () => {
+    expect(calibrationSince({})).toBeNull()
+    expect(calibrationSince({ fuel: { offsetSince: '2026-11-01', modeSince: '2026-12-01' } })).toBe('2026-12-01')
+    expect(applyCalibration(600, 300)).toBe(MAX_CALORIE_OFFSET)
+    expect(applyCalibration(0, -200)).toBe(-200)
   })
 })
 
-describe('per-meal protein check', () => {
-  it('flags a protein-light main meal', () => {
-    const log = { meals: { breakfast: [{ macros: { protein: 8 } }], lunch: [{ macros: { protein: 45 } }], dinner: [], snacks: [] } }
-    const r = mealProteinCheck(log, 82, [{ id: 'breakfast', label: 'Breakfast' }, { id: 'lunch', label: 'Lunch' }, { id: 'dinner', label: 'Dinner' }, { id: 'snacks', label: 'Snacks' }])
-    expect(r.flagged.some(f => f.meal === 'Breakfast')).toBe(true)
-    expect(r.flagged.some(f => f.meal === 'Lunch')).toBe(false)
+describe('daily fuel targets', () => {
+  const profile = { bodyweight: 80, height: 180, age: 25, gender: 'male', unit: 'kg', activityLevel: 'moderate', caloricMode: 'lean_bulk' }
+  it('adds the weigh-in offset to the calorie target', () => {
+    const base = dailyFuelTargets(profile).targets.kcal
+    const tuned = dailyFuelTargets({ ...profile, fuel: { calorieOffset: 200 } })
+    expect(tuned.offset).toBe(200)
+    expect(tuned.targets.kcal).toBe(base + 200)
+  })
+  it('converts lbs bodyweight for protein', () => {
+    const kg = dailyFuelTargets(profile).targets.protein
+    const lbs = dailyFuelTargets({ ...profile, unit: 'lbs', bodyweight: 80 * 2.2046, height: 180 / 2.54 }).targets.protein
+    expect(lbs).toBe(kg)
+  })
+})
+
+describe('protein check', () => {
+  it('uses the daily check when present, legacy food logs otherwise', () => {
+    expect(proteinHitOn({ proteinHit: true }, 130)).toBe(true)
+    expect(proteinHitOn({ proteinHit: false, meals: { l: [{ macros: { protein: 200 } }] } }, 130)).toBe(false)
+    expect(proteinHitOn({ meals: { l: [{ macros: { protein: 140 } }] } }, 130)).toBe(true)
+    expect(proteinHitOn({ meals: { l: [{ macros: { protein: 40 } }] } }, 130)).toBe(false)
+    expect(proteinHitOn(undefined, 130)).toBe(false)
+  })
+  it('counts protein days over given dates', () => {
+    const logs = { '2026-12-08': { proteinHit: true }, '2026-12-09': { proteinHit: false }, '2026-12-10': { proteinHit: true } }
+    expect(countProteinDays(logs, ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'], 130)).toBe(2)
+    expect(legacyProteinTargetG({ bodyweight: 176.4, unit: 'lbs' })).toBe(128)
   })
 })
 

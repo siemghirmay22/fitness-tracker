@@ -29,6 +29,10 @@ describe('coin earning', () => {
     expect(breakdown.milestones).toBeGreaterThan(0)   // bench≥bw etc.
     expect(breakdown.achievements).toBeGreaterThan(0)
   })
+  it('pays 5 coins per checked-off protein day', () => {
+    const logs = { '2026-04-01': { proteinHit: true }, '2026-04-02': { proteinHit: true }, '2026-04-03': { proteinHit: false } }
+    expect(deriveEarned(profile, sessions, [], logs).breakdown.protein).toBe(10)
+  })
   it('balance = earned − spent', () => {
     const p2 = { ...profile, game: { questCoins: 100, spent: 50 } }
     const s = gameStats(p2, sessions, [], {})

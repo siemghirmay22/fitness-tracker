@@ -4,6 +4,7 @@
 //  plus a small action-based bucket for completed quests.
 // ════════════════════════════════════════════════════════════════════════════
 import { epley1RM } from './calculations.js'
+import { proteinHitOn, legacyProteinTargetG } from './nutrition.js'
 import { computeAchievements } from './achievements.js'
 
 // Coin value per earned achievement (by id; default 40)
@@ -76,12 +77,10 @@ export function deriveEarned(profile, sessions = [], measurementHistory = [], nu
   bounty('deadlift', 2.0, 120); bounty('deadlift', 2.5, 300)
   bounty('ohp', 0.66, 60)
 
-  // Protein-goal days (≥1.6 g/kg bodyweight) = 5 each
-  const bwKg = (profile?.unit === 'kg' ? bw : bw / 2.2046) || 70
-  const proteinTarget = bwKg * 1.6
+  // Protein days (daily ✓ check, or legacy logs ≥1.6 g/kg) = 5 each
+  const proteinTarget = legacyProteinTargetG(profile)
   Object.values(nutritionLogs).forEach(log => {
-    const p = Object.values(log.meals || {}).flat().reduce((t, e) => t + (e.macros?.protein || 0), 0)
-    if (p >= proteinTarget) bd.protein += 5
+    if (proteinHitOn(log, proteinTarget)) bd.protein += 5
   })
 
   // Weigh-in days = 2 each

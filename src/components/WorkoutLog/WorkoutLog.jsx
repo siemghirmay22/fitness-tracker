@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../../store/useStore.js'
 import WorkoutSession from './WorkoutSession.jsx'
+import CatchupLog from './CatchupLog.jsx'
 import { IconPlus, IconChevronRight, IconFlame, IconTimer, IconX, IconTrash } from '../shared/Icons.jsx'
 import { EXERCISES, searchExercises } from '../../data/exercises.js'
 import { MUSCLE_GROUPS } from '../../data/muscles.js'
@@ -12,7 +13,11 @@ function buildRepeat(session) {
   return (session.exercises || []).map(ex => ({
     id: rid(), exerciseId: ex.exerciseId, name: ex.name,
     primaryMuscle: ex.primaryMuscle, secondaryMuscles: ex.secondaryMuscles || [],
-    sets: (ex.sets || []).filter(s => !s.warmup).map(s => ({ id: rid(), weight: s.weight, reps: s.reps, restSeconds: s.restSeconds || 90, done: false })),
+    equipment: ex.equipment || EXERCISES.find(definition => definition.id === ex.exerciseId)?.equipment,
+    sets: (ex.sets || []).filter(s => !s.warmup).map(s => ({
+      id: rid(), weight: s.weight, reps: s.reps, restSeconds: s.restSeconds || 90,
+      done: false, dumbbellLevel: s.dumbbellLevel || null,
+    })),
   }))
 }
 // Build fresh session exercises from a saved routine blueprint
@@ -20,6 +25,7 @@ function buildRoutine(routine) {
   return (routine.exercises || []).map(ex => ({
     id: rid(), exerciseId: ex.exerciseId, name: ex.name,
     primaryMuscle: ex.primary, secondaryMuscles: ex.secondary || [],
+    equipment: ex.equipment,
     sets: Array.from({ length: ex.sets || 3 }, () => ({ id: rid(), weight: 0, reps: ex.reps || 8, restSeconds: ex.category === 'compound' ? 180 : 90, done: false })),
   }))
 }
@@ -81,16 +87,30 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
   const [activeSession, setActiveSession] = useState(null)
   const [repeatEx, setRepeatEx] = useState(null)
   const [buildingRoutine, setBuildingRoutine] = useState(false)
+  const [catchupDraft, setCatchupDraft] = useState(null)
 
   // If a plan was passed in, open the new-session view immediately
   const [consumedPlan] = useState(preloadedPlan)
+
+  if (view === 'catchup') {
+    return (
+      <CatchupLog
+        onCancel={() => setView('list')}
+        onManual={date => { setCatchupDraft({ date }); setView('new') }}
+        onReview={draft => { setCatchupDraft(draft); setView('new') }}
+      />
+    )
+  }
 
   if (view === 'new') {
     return (
       <WorkoutSession
         mode="new"
-        initialExercises={consumedPlan || repeatEx || undefined}
-        onDone={() => { setView('list'); setRepeatEx(null); onPreloadConsumed?.() }}
+        initialExercises={catchupDraft?.exercises || consumedPlan || repeatEx || undefined}
+        initialDate={catchupDraft?.date}
+        initialName={catchupDraft?.name}
+        isCatchup={Boolean(catchupDraft)}
+        onDone={() => { setView('list'); setRepeatEx(null); setCatchupDraft(null); onPreloadConsumed?.() }}
       />
     )
   }
@@ -120,6 +140,13 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
         onClick={() => setView('new')}
       >
         <IconPlus /> Start New Session
+      </button>
+      <button
+        className="btn btn-secondary btn-full"
+        style={{ marginBottom: 20 }}
+        onClick={() => setView('catchup')}
+      >
+        🕓 Log a Past Workout
       </button>
 
       {/* Routines */}

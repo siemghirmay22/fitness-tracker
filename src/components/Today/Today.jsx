@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
 import { useStore } from '../../store/useStore.js'
 import { getProgramStatus, SPLIT_META, splitVariant, generateProgramWorkout, readinessAdjustment } from '../../utils/program.js'
-import { calculateTDEE, calculateMacroTargets, adaptiveTDEE, effectiveTDEE } from '../../utils/nutrition.js'
+import { dailyFuelTargets } from '../../utils/nutrition.js'
 import { computePRs } from '../../utils/analytics.js'
 import { gameStats } from '../../utils/gamification.js'
 import { currentStreak } from '../../utils/streak.js'
@@ -10,6 +10,7 @@ import { notifyState, requestNotify, scheduleDailyNudges } from '../../utils/not
 import { planExercisesToSession } from '../../utils/planSession.js'
 import SystemPanel from './SystemPanel.jsx'
 import HeroBanner from './HeroBanner.jsx'
+import FuelCheckin from './FuelCheckin.jsx'
 
 const TODAY = new Date().toISOString().slice(0, 10)
 
@@ -27,24 +28,15 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
   const trainedToday = sessions.some(s => s.date?.slice(0, 10) === TODAY)
   const readiness = (() => { try { return (JSON.parse(localStorage.getItem('ft_readiness')) || {})[TODAY] || null } catch { return null } })()
 
-  // ── Nutrition ──
-  const bwKg = profile?.unit === 'kg' ? profile.bodyweight : profile.bodyweight / 2.2046
-  const todayLog = nutritionLogs[TODAY] || { meals: { breakfast: [], lunch: [], dinner: [], snacks: [] }, extraActivities: [] }
+  // ── Fuel: formula TDEE + weigh-in calibration offset ──
   const todaySessions = sessions.filter(s => s.date?.startsWith(TODAY))
-  const tdee = calculateTDEE(profile, todaySessions, todayLog.extraActivities || [])
-  const adaptive = useMemo(() => adaptiveTDEE(nutritionLogs, measurementHistory, profile?.unit), [nutritionLogs, measurementHistory, profile?.unit])
-  const effT = effectiveTDEE(tdee.total, adaptive)
-  const nutritionGoal = (profile?.caloricMode === 'cut' || profile?.physiqueGoal === 'lean_athletic') ? 'fat_loss' : profile?.physiqueGoal === 'stronger_legs' ? 'strength' : 'muscle'
-  const targets = calculateMacroTargets(effT.value, nutritionGoal, bwKg, profile?.caloricMode || 'lean_bulk')
+  const { targets, offset, bwKg } = dailyFuelTargets(profile, todaySessions)
 
   // ── Streak + next PR ──
   const streak = currentStreak(sessions, profile?.game?.shieldDates || [])
   const { feed } = useMemo(() => computePRs(sessions), [sessions])
   const lastPR = feed[0]
   const u = profile?.unit || 'kg'
-
-  // weigh-in today?
-  const weighedToday = measurementHistory.some(r => r.metric === 'bodyweight' && r.date === TODAY)
 
   // ── Gamification ──
   const game = useMemo(() => gameStats(profile, sessions, measurementHistory, nutritionLogs), [profile, sessions, measurementHistory, nutritionLogs])
@@ -124,7 +116,7 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
         return null
       })()}
 
-      {/* ── Fuel targets (logger removed — see Plan → Fuel for the full recommender) ── */}
+      {/* ── Fuel: targets + daily protein check, weigh-in and calorie calibration ── */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Fuel Targets</span>
@@ -139,8 +131,9 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
           ))}
         </div>
         <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: 8 }}>
-          ~{Math.round(bwKg * 0.4)}g protein per main meal{effT.source !== 'estimate' && ` · adaptive TDEE ${effT.value}`}
+          ~{Math.round(bwKg * 0.4)}g protein per main meal
         </div>
+        <FuelCheckin targets={targets} offset={offset} />
       </div>
 
       {/* ── Stat row ── */}
@@ -170,12 +163,6 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
         </div>
       )}
 
-      {/* ── Nudges ── */}
-      {!weighedToday && (
-        <div onClick={() => onNavigate?.('progress')} style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '12px 14px', marginBottom: 10, cursor: 'pointer' }}>
-          <span>⚖️</span><div style={{ flex: 1, fontSize: '0.82rem', color: 'var(--text2)' }}>Log this morning's weigh-in to keep your trend & adaptive TDEE sharp.</div><span style={{ color: 'var(--text3)' }}>›</span>
-        </div>
-      )}
     </>
   )
 

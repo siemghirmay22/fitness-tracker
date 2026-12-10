@@ -2,6 +2,8 @@
 //  Achievements / badges — computed client-side from the user's own data.
 // ════════════════════════════════════════════════════════════════════════════
 
+import { localDateStr, countProteinDays, legacyProteinTargetG } from './nutrition.js'
+
 function currentStreak(sessions) {
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const dateset = new Set(sessions.map(s => { const d = new Date(s.date); d.setHours(0,0,0,0); return d.getTime() }))
@@ -72,9 +74,9 @@ const DEFS = [
   // Volume & nutrition
   { id: 'volume_week',      emoji: '🐘', label: 'Volume Beast',      desc: 'Hit 20k kg in a week',
     progress: c => ({ current: c.bestWeekVolume, target: 20000 }) },
-  { id: 'protein_streak',   emoji: '🥩', label: 'Protein Locked',    desc: '5 protein-goal days in a week',
+  { id: 'protein_streak',   emoji: '🥩', label: 'Protein Locked',    desc: 'Hit protein 5 of the last 7 days',
     progress: c => ({ current: c.proteinDays, target: 5 }) },
-  { id: 'protein_week',     emoji: '🍗', label: 'Protein Week',      desc: '7 consecutive protein-goal days',
+  { id: 'protein_week',     emoji: '🍗', label: 'Protein Week',      desc: 'Hit protein 7 days straight',
     progress: c => ({ current: c.proteinDays, target: 7 }) },
 ]
 
@@ -99,14 +101,10 @@ function bestWeekSessions(sessions) {
   return Math.max(0, ...Object.values(map))
 }
 
-function proteinDaysThisWeek(nutritionLogs) {
-  const now = Date.now(); let n = 0
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(now - i*86400000).toISOString().slice(0,10)
-    const log = nutritionLogs[d]
-    if (log) { const p = Object.values(log.meals||{}).flat().reduce((s,e)=>s+(e.macros?.protein||0),0); if (p > 100) n++ }
-  }
-  return n
+function proteinDaysThisWeek(nutritionLogs, profile) {
+  const now = new Date()
+  const days = Array.from({ length: 7 }, (_, i) => localDateStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)))
+  return countProteinDays(nutritionLogs, days, legacyProteinTargetG(profile))
 }
 
 export function computeAchievements({ sessions = [], profile = {}, measurementHistory = [], nutritionLogs = {} }) {
@@ -115,7 +113,7 @@ export function computeAchievements({ sessions = [], profile = {}, measurementHi
     streak: currentStreak(sessions),
     bestWeekVolume: bestWeekVolume(sessions),
     bestWeekSessions: bestWeekSessions(sessions),
-    proteinDays: proteinDaysThisWeek(nutritionLogs),
+    proteinDays: proteinDaysThisWeek(nutritionLogs, profile),
   }
   return DEFS.map(d => {
     const { current, target } = d.progress(ctx)

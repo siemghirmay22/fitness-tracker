@@ -4,9 +4,10 @@ import { StoreContext } from './useStore.js'
 import { supabase } from '../lib/supabase.js'
 import {
   loadUserData, uploadLocalData,
+  hasRemoteData,
   saveProfile, saveSession, removeSession,
   saveCheckin, saveGoals, saveNutritionLog,
-  saveMeasurementEntries, upsertLeaderboardStats, saveRecipes,
+  saveMeasurementEntries, upsertLeaderboardStats,
   saveCustomExercises, saveRoutines,
 } from '../lib/db.js'
 import { computeLeaderboardStats } from '../utils/leaderboard.js'
@@ -84,7 +85,7 @@ export function StoreProvider({ children }) {
     setSyncStatus('syncing')
     try {
       const remote = await loadUserData(userId)
-      const hasRemote = remote.profile || remote.sessions.length > 0
+      const hasRemote = hasRemoteData(remote)
 
       if (hasRemote) {
         if (remote.profile)  {
@@ -94,7 +95,7 @@ export function StoreProvider({ children }) {
           storage.setProfile(chosen); setProfileState(chosen)
           if (!useRemote) saveProfile(userId, chosen).catch(() => {})
         }
-        if (remote.sessions.length)  { storage.setSessions(remote.sessions); setSessionsState(remote.sessions) }
+        if (remote.sessions.length)  { storage.setSessions(remote.sessions); setSessionsState(storage.getSessions()) }
         if (remote.checkins.length)  { storage.setCheckins(remote.checkins); setCheckinsState(remote.checkins) }
         if (Object.keys(remote.goals).length) { storage.setGoals(remote.goals); setGoalsState(remote.goals) }
         if (Object.keys(remote.nutritionLogs).length) {
@@ -211,28 +212,10 @@ export function StoreProvider({ children }) {
     push(uid => saveGoals(uid, g))
   }, [])
 
-  const addFoodEntry = useCallback((dateStr, meal, entry) => {
-    storage.addFoodEntry(dateStr, meal, entry)
+  const setProteinHit = useCallback((dateStr, hit) => {
+    storage.setProteinHit(dateStr, hit)
     const logs = storage.getNutritionLogs(); setNutritionLogsState(logs)
     push(uid => saveNutritionLog(uid, dateStr, logs[dateStr]))
-  }, [])
-
-  const removeFoodEntry = useCallback((dateStr, meal, entryId) => {
-    storage.removeFoodEntry(dateStr, meal, entryId)
-    const logs = storage.getNutritionLogs(); setNutritionLogsState(logs)
-    push(uid => saveNutritionLog(uid, dateStr, logs[dateStr] ?? { meals: { breakfast:[], lunch:[], dinner:[], snacks:[] }, extraActivities:[] }))
-  }, [])
-
-  const addExtraActivity = useCallback((dateStr, activity) => {
-    storage.addExtraActivity(dateStr, activity)
-    const logs = storage.getNutritionLogs(); setNutritionLogsState(logs)
-    push(uid => saveNutritionLog(uid, dateStr, logs[dateStr]))
-  }, [])
-
-  const removeExtraActivity = useCallback((dateStr, actId) => {
-    storage.removeExtraActivity(dateStr, actId)
-    const logs = storage.getNutritionLogs(); setNutritionLogsState(logs)
-    push(uid => saveNutritionLog(uid, dateStr, logs[dateStr] ?? { meals: { breakfast:[], lunch:[], dinner:[], snacks:[] }, extraActivities:[] }))
   }, [])
 
   // Measurement history
@@ -242,21 +225,6 @@ export function StoreProvider({ children }) {
     setMeasurementHistoryState(history)
     push(uid => saveMeasurementEntries(uid, [entry]))
     scheduleLeaderboardPush()
-  }, [])
-
-  // Recipes
-  const addRecipe = useCallback((recipe) => {
-    storage.addRecipe(recipe)
-    const r = storage.getRecipes()
-    setRecipesState(r)
-    push(uid => saveRecipes(uid, r))
-  }, [])
-
-  const deleteRecipe = useCallback((id) => {
-    storage.deleteRecipe(id)
-    const r = storage.getRecipes()
-    setRecipesState(r)
-    push(uid => saveRecipes(uid, r))
   }, [])
 
   const addCustomExercise = useCallback((ex) => {
@@ -387,9 +355,9 @@ export function StoreProvider({ children }) {
       sessions, addSession, updateSession, deleteSession,
       checkins, addCheckin,
       goals, setGoals,
-      nutritionLogs, addFoodEntry, removeFoodEntry, addExtraActivity, removeExtraActivity,
+      nutritionLogs, setProteinHit,
       measurementHistory, addMeasurementEntry,
-      recipes, addRecipe, deleteRecipe,
+      recipes,
       customExercises, addCustomExercise,
       routines, addRoutine, deleteRoutine,
       weekSummaries,

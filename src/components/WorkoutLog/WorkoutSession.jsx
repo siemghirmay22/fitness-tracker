@@ -11,8 +11,13 @@ import RestTimer from './RestTimer.jsx'
 import ShadowDuel from './ShadowDuel.jsx'
 import VictoryScreen from './VictoryScreen.jsx'
 import { loadFactor, hasLoadOffset } from '../../utils/effectiveLoad.js'
+import { dumbbellLevelWeight } from '../../utils/dumbbellLevels.js'
 
 function genId() { return Math.random().toString(36).slice(2) }
+function formatDateInput(date) {
+  const d = new Date(date)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 function calcVolume(exercises) {
   return Math.round(exercises.reduce((s, ex) => s + ex.sets.reduce((ss, set) => ss + (set.reps * set.weight), 0), 0))
@@ -85,35 +90,55 @@ function warmupRamp(topWeight, unit = 'kg') {
 const roundToInc = (w, unit) => { const { inc } = plateConfig(unit); return Math.round(w / inc) * inc }
 
 // ── Progressive overload suggestion ──────────────────────────────────────────
-function progressionSuggestion(lastSets) {
+function progressionSuggestion(lastSets, unit, useDumbbellLevels) {
   if (!lastSets?.length) return null
   const done = lastSets.filter(s => s.weight > 0 && s.reps > 0)
   if (!done.length) return null
-  const lastWeight = done[done.length - 1].weight
+  const lastSet = done[done.length - 1]
+  const lastWeight = lastSet.weight
   const avgReps    = done.reduce((s, set) => s + set.reps, 0) / done.length
-  // Simple rule: if avg reps ≥ 8 on last workout, suggest +2.5 kg next time
-  const suggestedWeight = avgReps >= 8 ? lastWeight + 2.5 : lastWeight
-  return { lastWeight, suggestedWeight: +suggestedWeight.toFixed(1), avgReps: +avgReps.toFixed(1) }
+  const hasLevel = useDumbbellLevels && Number.isInteger(lastSet.dumbbellLevel)
+  const nextLevel = hasLevel && lastSet.dumbbellLevel < 15 && avgReps >= 8
+    ? lastSet.dumbbellLevel + 1 : null
+  const increment = unit === 'lbs' ? 5 : 2.5
+  const suggestedWeight = avgReps >= 8
+    ? (nextLevel
+        ? dumbbellLevelWeight(nextLevel, unit)
+        : hasLevel && lastSet.dumbbellLevel >= 15 ? lastWeight : lastWeight + increment)
+    : lastWeight
+  return {
+    lastWeight,
+    suggestedWeight: +suggestedWeight.toFixed(1),
+    suggestedDumbbellLevel: nextLevel || lastSet.dumbbellLevel || null,
+    avgReps: +avgReps.toFixed(1),
+  }
 }
 
 
 // ── Single exercise block ─────────────────────────────────────────────────────
-function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, isView, unit = 'kg' }) {
+function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, isView, unit = 'kg', adjustableDumbbells, isCatchup }) {
   const [showTimer, setShowTimer] = useState(false)
   const [timerSecs, setTimerSecs] = useState(90)
   const [showPlates, setShowPlates] = useState(false)
 
-  const ex = EXERCISES.find(e => e.id === exercise.exerciseId)
-  const suggestion = progressionSuggestion(lastPerf?.sets)
+  const ex = EXERCISES.find(e => e.id === exercise.exerciseId) || {
+    name: exercise.name,
+    primary: exercise.primaryMuscle,
+    equipment: exercise.equipment,
+  }
+  const useDumbbellLevels = adjustableDumbbells && ex.equipment === 'dumbbell'
+  const suggestion = progressionSuggestion(lastPerf?.sets, unit, useDumbbellLevels)
   const currentBest = bestE1RM(exercise.sets, loadFactor(ex || exercise))
 
   // Fill all working sets with last session's weight & reps (one tap)
   const fillFromLast = () => {
     const done = (lastPerf?.sets || []).filter(s => s.weight > 0 && s.reps > 0)
     if (!done.length) return
-    const w = suggestion?.suggestedWeight || done[done.length - 1].weight
-    const r = done[done.length - 1].reps
-    onUpdate({ ...exercise, sets: exercise.sets.map(s => s.warmup ? s : { ...s, weight: w, reps: r }) })
+    const lastSet = done[done.length - 1]
+    const w = suggestion?.suggestedWeight || lastSet.weight
+    const r = lastSet.reps
+    const level = suggestion?.suggestedDumbbellLevel ?? lastSet.dumbbellLevel ?? null
+    onUpdate({ ...exercise, sets: exercise.sets.map(s => s.warmup ? s : { ...s, weight: w, reps: r, dumbbellLevel: level }) })
   }
 
   // Prepend warm-up sets based on the heaviest working weight entered (or suggestion)
@@ -135,13 +160,13 @@ function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, is
         const w = done[done.length - 1].weight
         const r = done[done.length - 1].reps
         const daysAgo = Math.floor((Date.now() - new Date(lastPerf.date)) / 86_400_000)
-        return `${done.length}×${r} @ ${w}kg · ${daysAgo === 0 ? 'today' : daysAgo === 1 ? 'yesterday' : `${daysAgo}d ago`}`
+        return `${done.length}×${r} @ ${w}${unit} · ${daysAgo === 0 ? 'today' : daysAgo === 1 ? 'yesterday' : `${daysAgo}d ago`}`
       })()
     : null
 
   const addSet = () => {
     const last = exercise.sets[exercise.sets.length - 1] || { weight: suggestion?.lastWeight || 0, reps: 0, restSeconds: defaultRest }
-    onUpdate({ ...exercise, sets: [...exercise.sets, { id: genId(), weight: last.weight, reps: last.reps, restSeconds: last.restSeconds, done: false }] })
+    onUpdate({ ...exercise, sets: [...exercise.sets, { id: genId(), weight: last.weight, reps: last.reps, restSeconds: last.restSeconds, done: isCatchup, dumbbellLevel: last.dumbbellLevel || null }] })
   }
 
   const updateSet = (id, updated) => onUpdate({ ...exercise, sets: exercise.sets.map(s => s.id === id ? updated : s) })
@@ -178,7 +203,7 @@ function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, is
           </span>
           {suggestion && suggestion.suggestedWeight > suggestion.lastWeight && (
             <span style={{ fontSize: '0.75rem', color: 'var(--green)', background: 'rgba(34,197,94,0.10)', padding: '3px 8px', borderRadius: 6, fontWeight: 600 }}>
-              📈 Target: {suggestion.suggestedWeight}kg
+              📈 Target: {suggestion.suggestedWeight}{unit}
             </span>
           )}
         </div>
@@ -268,6 +293,8 @@ function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, is
           suggestedWeight={!lastPerfSummary && suggestion ? suggestion.suggestedWeight : suggestion?.lastWeight}
           showPlates={showPlates}
           unit={unit}
+          equipment={ex.equipment}
+          adjustableDumbbells={adjustableDumbbells}
         />
       ))}
 
@@ -281,7 +308,7 @@ function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, is
 }
 
 // ── Session summary when saving ───────────────────────────────────────────────
-function SessionSummary({ exercises }) {
+function SessionSummary({ exercises, unit }) {
   const totalSets   = exercises.reduce((s, e) => s + e.sets.length, 0)
   const doneSets    = exercises.reduce((s, e) => s + e.sets.filter(s => s.done).length, 0)
   const totalVol    = calcVolume(exercises)
@@ -294,7 +321,7 @@ function SessionSummary({ exercises }) {
     <div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginBottom: 16, flexWrap: 'wrap' }}>
       {[
         [String(doneSets) + '/' + totalSets, 'Sets Done'],
-        [totalVol >= 1000 ? `${(totalVol/1000).toFixed(1)}k` : String(totalVol), 'Volume kg'],
+        [totalVol >= 1000 ? `${(totalVol/1000).toFixed(1)}k` : String(totalVol), `Volume ${unit}`],
         [String(exercises.length), 'Exercises'],
         [String(prs), 'Active 1RMs'],
       ].map(([val, lbl]) => (
@@ -308,7 +335,7 @@ function SessionSummary({ exercises }) {
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export default function WorkoutSession({ mode, session: initialSession, onDone, initialExercises, onRepeat }) {
+export default function WorkoutSession({ mode, session: initialSession, onDone, initialExercises, initialDate, initialName, isCatchup = false, onRepeat }) {
   const { addSession, deleteSession, updateSession, sessions, profile, setProfile } = useStore()
 
   // Build initial exercises from either a pre-loaded plan or an existing session
@@ -320,7 +347,8 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
     return []
   }
 
-  const [name, setName]         = useState(initialSession?.name || (initialExercises?.length ? 'Planned Session' : ''))
+  const [name, setName]         = useState(initialSession?.name || initialName || (initialExercises?.length ? 'Planned Session' : ''))
+  const [sessionDate, setSessionDate] = useState(initialDate || formatDateInput(new Date()))
   const [exercises, setExercises] = useState(buildInitialExercises)
   const [showPicker, setShowPicker] = useState(false)
   const [startTime]             = useState(new Date())
@@ -339,7 +367,8 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
       name: ex.name,
       primaryMuscle: ex.primary,
       secondaryMuscles: ex.secondary,
-      sets: [{ id: genId(), weight: prefillWeight, reps: 0, restSeconds: 90, done: false }]
+      equipment: ex.equipment,
+      sets: [{ id: genId(), weight: prefillWeight, reps: 0, restSeconds: 90, done: isCatchup }]
     }])
     setShowPicker(false)
   }
@@ -378,12 +407,12 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
 
     const session = {
       id: genId(),
-      date: new Date().toISOString(),
+      date: new Date(`${sessionDate}T12:00:00`).toISOString(),
       name: name || 'Workout',
       exercises: exercisesWithE1RM,
       totalVolume: calcVolume(exercises),
       estimatedTUT: calcTUT(exercises),
-      duration: duration || 1,
+      duration: !isCatchup && sessionDate === formatDateInput(new Date()) ? (duration || 1) : null,
     }
     // Compute coach feedback BEFORE adding (so priorSessions excludes this one)
     const fb = profile ? postSessionFeedback(session, sessions, profile) : null
@@ -449,13 +478,24 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
             />
           </div>
         ) : (
-          <input
-            className="input"
-            placeholder="Session name…"
-            value={name}
-            onChange={e => setName(e.target.value)}
-            style={{ flex: 1, background: 'transparent', border: 'none', padding: '8px 0', fontWeight: 600, fontSize: '1rem' }}
-          />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <input
+              className="input"
+              placeholder="Session name…"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              style={{ width: '100%', background: 'transparent', border: 'none', padding: '4px 0', fontWeight: 600, fontSize: '1rem' }}
+            />
+            <input
+              aria-label="Workout date"
+              type="date"
+              required
+              value={sessionDate}
+              max={formatDateInput(new Date())}
+              onChange={e => setSessionDate(e.target.value)}
+              style={{ background: 'transparent', border: 'none', color: 'var(--text2)', fontSize: '0.75rem', padding: 0, colorScheme: 'dark' }}
+            />
+          </div>
         )}
         {isView && (
           <>
@@ -473,13 +513,13 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
           <div className="grid-3" style={{ marginBottom: 16 }}>
             <div className="stat-block"><div className="val text-green">{(initialSession?.exercises || []).reduce((s,e) => s + (e.sets || []).length, 0)}</div><div className="lbl">Sets</div></div>
             <div className="stat-block"><div className="val">{initialSession?.totalVolume >= 1000 ? `${(initialSession.totalVolume/1000).toFixed(1)}k` : initialSession?.totalVolume}</div><div className="lbl">Volume</div></div>
-            <div className="stat-block"><div className="val">{initialSession?.duration || '—'}m</div><div className="lbl">Duration</div></div>
+            <div className="stat-block"><div className="val">{initialSession?.duration ? `${initialSession.duration}m` : 'Not recorded'}</div><div className="lbl">Duration</div></div>
           </div>
         )}
 
         {/* Session summary while logging */}
         {!isView && exercises.length > 0 && (
-          <SessionSummary exercises={exercises} />
+          <SessionSummary exercises={exercises} unit={profile?.unit || 'kg'} />
         )}
 
         {/* Exercises */}
@@ -493,6 +533,8 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
             lastPerf={getLastPerf(ex.exerciseId, sessions)}
             isView={isView}
             unit={profile?.unit || 'kg'}
+            adjustableDumbbells={profile?.adjustableDumbbells === 'level15'}
+            isCatchup={isCatchup}
           />
         ))}
 
@@ -519,7 +561,7 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn btn-secondary" style={{ flex: '0 0 auto' }} onClick={editing ? cancelEdit : onDone}>Cancel</button>
-            <button className="btn btn-primary" style={{ flex: 1 }} onClick={editing ? commitEdit : saveSession} disabled={exercises.length === 0 || saving}>
+            <button className="btn btn-primary" style={{ flex: 1 }} onClick={editing ? commitEdit : saveSession} disabled={exercises.length === 0 || !sessionDate || saving}>
               <IconCheck /> {editing ? 'Save Changes' : 'Finish & Save'}
             </button>
           </div>

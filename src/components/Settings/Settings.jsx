@@ -22,12 +22,21 @@ export default function Settings({ onClose }) {
   const [gender, setGender]   = useState(profile?.gender || 'male')
   const [unit, setUnit]       = useState(profile?.unit || 'kg')
   const [activity, setActivity] = useState(profile?.activityLevel || 'moderate')
+  const [adjustableDumbbells, setAdjustableDumbbells] = useState(profile?.adjustableDumbbells === 'level15')
   const [saved, setSaved]     = useState(false)
 
   const save = () => {
     const curUnit = profile?.unit || 'kg'
     // Save non-weight fields keeping the current unit; conversion handles the unit switch
-    setProfile({ ...profile, name: sanitize(name), age: parseInt(age) || profile?.age, gender, activityLevel: activity, unit: curUnit })
+    setProfile({
+      ...profile,
+      name: sanitize(name),
+      age: parseInt(age) || profile?.age,
+      gender,
+      activityLevel: activity,
+      adjustableDumbbells: adjustableDumbbells ? 'level15' : null,
+      unit: curUnit,
+    })
     if (unit !== curUnit) convertAllUnits(unit)   // converts every stored weight & length
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   }
@@ -104,6 +113,20 @@ export default function Settings({ onClose }) {
                 ))}
               </div>
             </Field>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '4px 0 16px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={adjustableDumbbells}
+                onChange={e => setAdjustableDumbbells(e.target.checked)}
+                style={{ width: 18, height: 18, marginTop: 2, accentColor: 'var(--green)' }}
+              />
+              <span>
+                <span style={{ display: 'block', fontWeight: 600, fontSize: '0.875rem' }}>I use 15-level adjustable dumbbells</span>
+                <span style={{ display: 'block', color: 'var(--text3)', fontSize: '0.75rem', marginTop: 3 }}>
+                  Workout sets will store weight per dumbbell and show the estimated pair weight too.
+                </span>
+              </span>
+            </label>
             <Field label="Training response (volume tolerance)">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {Object.values(FIBER_PROFILES).map(f => {
@@ -127,11 +150,11 @@ export default function Settings({ onClose }) {
           <div className="section-title">Data</div>
           <div className="card">
             <div style={{ fontSize: '0.8125rem', color: 'var(--text2)', marginBottom: 8 }}>
-              {sessions.length} workouts · {checkins.length} check-ins · {recipes.length} recipes
+              {sessions.length} workouts · {checkins.length} check-ins · {measurementHistory.filter(r => r.metric === 'bodyweight').length} weigh-ins
             </div>
             {(() => {
               try {
-                const keys = ['ft_profile','ft_sessions','ft_checkins','ft_goals','ft_nutrition','ft_measurements','ft_recipes','ft_custom_exercises','ft_routines']
+                const keys = ['ft_profile','ft_sessions','ft_checkins','ft_goals','ft_nutrition','ft_mhistory','ft_recipes','ft_custom_exercises','ft_routines']
                 const bytes = keys.reduce((t, k) => t + (localStorage.getItem(k) || '').length, 0)
                 const mb = (bytes / 1024 / 1024).toFixed(2)
                 const pct = Math.round(bytes / (5 * 1024 * 1024) * 100)

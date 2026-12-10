@@ -7,6 +7,7 @@
 import { MUSCLE_GROUPS, RP_VOLUME } from '../data/muscles.js'
 import { epley1RM } from './calculations.js'
 import { effectiveMuscleSets } from './involvement.js'
+import { localDateStr, proteinHitOn, legacyProteinTargetG } from './nutrition.js'
 
 const MS_DAY = 86_400_000
 const MS_WEEK = 7 * MS_DAY
@@ -113,15 +114,14 @@ export function buildWeekSummary(weekNo, allSessions, nutritionLogs, profile) {
     else if (v > 0) behind.push(MUSCLE_GROUPS[m]?.label || m)
   })
 
-  // Nutrition adherence within the week (days with >50g protein logged)
+  // Protein adherence within the week (daily ✓ check, or legacy food logs)
+  const proteinTarget = legacyProteinTargetG(profile)
   let proteinDays = 0, daysLogged = 0
-  for (let d = new Date(start); d < end; d = new Date(d.getTime() + MS_DAY)) {
-    const key = d.toISOString().slice(0, 10)
-    const log = nutritionLogs?.[key]
+  for (let d = new Date(start); d < end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const log = nutritionLogs?.[localDateStr(d)]
     if (log) {
       daysLogged++
-      const p = Object.values(log.meals || {}).flat().reduce((s, e) => s + (e.macros?.protein || 0), 0)
-      if (p > 50) proteinDays++
+      if (proteinHitOn(log, proteinTarget)) proteinDays++
     }
   }
 
