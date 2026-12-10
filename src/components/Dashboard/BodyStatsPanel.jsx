@@ -115,6 +115,8 @@ export default function BodyStatsPanel({ profile }) {
   if (!stats) return null
 
   const { bf, lbm, fat, ffmiData, ceiling, ceilingPct, ideals, weakness, swr, frame, tdeeVal, macroData, tiers, lev, unit } = stats
+  // Masses are computed in kg; display them in the user's unit
+  const showW = (kg) => unit === 'lbs' ? `${(kg * 2.2046).toFixed(1)} lbs` : `${(+kg).toFixed(1)} kg`
   const u = unit === 'kg' ? 'kg' : 'lbs'
   const toCmLbl = (v) => unit === 'kg' ? `${v} cm` : `${(v / 2.54).toFixed(1)} in`
 
@@ -148,9 +150,9 @@ export default function BodyStatsPanel({ profile }) {
         <div className="card">
           <h3 style={{ marginBottom: 4 }}>Genetic Ceiling</h3>
           <p style={{ fontSize: '0.8125rem', color: 'var(--text2)', marginBottom: 14 }}>Casey Butt formula — max natural LBM at ~5% BF.</p>
-          <Row label="Your Ceiling LBM" value={`${ceiling.maxLBM_kg} kg`} sub="at 5% body fat" accent="var(--green)" />
-          <Row label="Current LBM" value={`${lbm} kg`} />
-          <Row label="Remaining Potential" value={`${Math.max(0, ceiling.maxLBM_kg - lbm).toFixed(1)} kg`} accent="var(--blue)" />
+          <Row label="Your Ceiling LBM" value={showW(ceiling.maxLBM_kg)} sub="at 5% body fat" accent="var(--green)" />
+          <Row label="Current LBM" value={showW(lbm)} />
+          <Row label="Remaining Potential" value={showW(Math.max(0, ceiling.maxLBM_kg - lbm))} accent="var(--blue)" />
           {ceilingPct != null && (
             <div style={{ marginTop: 14 }}>
               <GaugeBar value={ceilingPct} min={0} max={100} label={`${ceilingPct}% of genetic ceiling reached`} color={ceilingPct > 85 ? 'var(--red)' : ceilingPct > 60 ? 'var(--yellow)' : 'var(--green)'} />

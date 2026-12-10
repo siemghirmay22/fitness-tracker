@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useStore } from '../../store/useStore.js'
 import { sanitize } from '../../utils/sanitize.js'
 import { FIBER_PROFILES } from '../../utils/weekPlanner.js'
+import { workoutsToCsv, measurementsToCsv, downloadText } from '../../utils/csvExport.js'
 
 const ACTIVITY = [
   { id: 'sedentary',   label: 'Sedentary' },
@@ -23,6 +24,7 @@ export default function Settings({ onClose }) {
   const [unit, setUnit]       = useState(profile?.unit || 'kg')
   const [activity, setActivity] = useState(profile?.activityLevel || 'moderate')
   const [adjustableDumbbells, setAdjustableDumbbells] = useState(profile?.adjustableDumbbells === 'level15')
+  const [reminderHour, setReminderHour] = useState(profile?.reminderHour ?? 18)
   const [saved, setSaved]     = useState(false)
 
   const save = () => {
@@ -35,6 +37,7 @@ export default function Settings({ onClose }) {
       gender,
       activityLevel: activity,
       adjustableDumbbells: adjustableDumbbells ? 'level15' : null,
+      reminderHour: Number(reminderHour),
       unit: curUnit,
     })
     if (unit !== curUnit) convertAllUnits(unit)   // converts every stored weight & length
@@ -127,6 +130,16 @@ export default function Settings({ onClose }) {
                 </span>
               </span>
             </label>
+            <Field label="Workout reminder time">
+              <select className="input" value={reminderHour} onChange={e => setReminderHour(e.target.value)} aria-label="Workout reminder time">
+                {Array.from({ length: 17 }, (_, i) => i + 6).map(h => (
+                  <option key={h} value={h}>{h > 12 ? `${h - 12}:00 pm` : h === 12 ? '12:00 pm' : `${h}:00 am`}</option>
+                ))}
+              </select>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: 4 }}>
+                Reminders fire while FitTrack is open or in the background. Turn them on from Home.
+              </div>
+            </Field>
             <Field label="Training response (volume tolerance)">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {Object.values(FIBER_PROFILES).map(f => {
@@ -168,6 +181,16 @@ export default function Settings({ onClose }) {
               } catch { return null }
             })()}
             <button className="btn btn-secondary btn-full" onClick={exportData}>⬇ Export Backup (JSON)</button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button className="btn btn-secondary" style={{ flex: 1, fontSize: '0.8rem' }}
+                onClick={() => downloadText(`fittrack-workouts-${new Date().toISOString().slice(0, 10)}.csv`, workoutsToCsv(sessions, profile?.unit || 'kg'))}>
+                ⬇ Workouts CSV
+              </button>
+              <button className="btn btn-secondary" style={{ flex: 1, fontSize: '0.8rem' }}
+                onClick={() => downloadText(`fittrack-measurements-${new Date().toISOString().slice(0, 10)}.csv`, measurementsToCsv(measurementHistory))}>
+                ⬇ Measurements CSV
+              </button>
+            </div>
           </div>
         </div>
 

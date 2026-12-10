@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useStore } from '../../store/useStore.js'
+import { storage } from '../../store/storage.js'
 import WorkoutSession from './WorkoutSession.jsx'
 import CatchupLog from './CatchupLog.jsx'
 import { IconPlus, IconChevronRight, IconFlame, IconTimer, IconX, IconTrash } from '../shared/Icons.jsx'
@@ -82,22 +83,44 @@ function RoutineBuilder({ onSave, onClose }) {
 }
 
 export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsumed }) {
-  const { sessions, routines = [], addRoutine, deleteRoutine } = useStore()
-  const [view, setView] = useState(preloadedPlan ? 'new' : 'list')
+  const { sessions, routines = [], addRoutine, deleteRoutine, profile } = useStore()
+  // An unsaved workout from earlier (tab switch, reload, app killed) reopens
+  // straight away. If a new plan arrives while one is open, ask first.
+  const [draft, setDraft] = useState(() => storage.getActiveWorkout())
+  const [resuming, setResuming] = useState(() => Boolean(draft) && !preloadedPlan)
+  const [view, setView] = useState(() => (draft ? (preloadedPlan ? 'list' : 'new') : preloadedPlan ? 'new' : 'list'))
   const [activeSession, setActiveSession] = useState(null)
   const [repeatEx, setRepeatEx] = useState(null)
   const [buildingRoutine, setBuildingRoutine] = useState(false)
   const [catchupDraft, setCatchupDraft] = useState(null)
+  const [query, setQuery] = useState('')
+  const [muscle, setMuscle] = useState('')
 
   // If a plan was passed in, open the new-session view immediately
-  const [consumedPlan] = useState(preloadedPlan)
+  const [consumedPlan, setConsumedPlan] = useState(preloadedPlan)
+
+  // Once a plan opens as the active workout, it lives in the draft — clear the
+  // app-level preload so returning to this tab resumes instead of re-offering it.
+  useEffect(() => { if (preloadedPlan && !draft) onPreloadConsumed?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const backToList = () => { setDraft(storage.getActiveWorkout()); setResuming(false); setView('list') }
+  const resume = () => { setDraft(storage.getActiveWorkout()); setResuming(true); setView('new') }
+  // Start something new; a workout in progress must be discarded first
+  const startNew = (prepare) => {
+    const current = storage.getActiveWorkout()
+    if (current && !confirm('You have a workout in progress. Discard it and start a new one?')) return false
+    storage.clearActiveWorkout(); setDraft(null); setResuming(false)
+    prepare?.()
+    if (prepare !== null) setView('new')
+    return true
+  }
 
   if (view === 'catchup') {
     return (
       <CatchupLog
         onCancel={() => setView('list')}
-        onManual={date => { setCatchupDraft({ date }); setView('new') }}
-        onReview={draft => { setCatchupDraft(draft); setView('new') }}
+        onManual={date => startNew(() => setCatchupDraft({ date }))}
+        onReview={d => startNew(() => setCatchupDraft(d))}
       />
     )
   }
@@ -106,11 +129,12 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
     return (
       <WorkoutSession
         mode="new"
+        draft={resuming ? draft : null}
         initialExercises={catchupDraft?.exercises || consumedPlan || repeatEx || undefined}
         initialDate={catchupDraft?.date}
         initialName={catchupDraft?.name}
         isCatchup={Boolean(catchupDraft)}
-        onDone={() => { setView('list'); setRepeatEx(null); setCatchupDraft(null); onPreloadConsumed?.() }}
+        onDone={() => { backToList(); setRepeatEx(null); setCatchupDraft(null); setConsumedPlan(null); onPreloadConsumed?.() }}
       />
     )
   }
@@ -119,11 +143,19 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
       mode="view"
       session={activeSession}
       onDone={() => { setView('list'); setActiveSession(null) }}
-      onRepeat={(s) => { setRepeatEx(buildRepeat(s)); setActiveSession(null); setView('new') }}
+      onRepeat={(s) => { if (startNew(() => setRepeatEx(buildRepeat(s)))) setActiveSession(null); else setView('detail') }}
     />
   }
 
-  const grouped = groupByDate(sessions)
+  // History search: workout or exercise name, optionally one muscle group
+  const q = query.trim().toLowerCase()
+  const filtered = (q || muscle) ? sessions.filter(s => {
+    const exs = s.exercises || []
+    const textHit = !q || (s.name || '').toLowerCase().includes(q) || exs.some(e => (e.name || '').toLowerCase().includes(q))
+    const muscleHit = !muscle || exs.some(e => (e.primaryMuscle || e.primary) === muscle)
+    return textHit && muscleHit
+  }) : sessions
+  const grouped = groupByDate(filtered)
 
   return (
     <div className="page fade-in">
@@ -133,11 +165,40 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
         </div>
       </div>
 
+      {/* Workout in progress */}
+      {draft && (() => {
+        const sets = draft.exercises.reduce((n, e) => n + (e.sets || []).length, 0)
+        const done = draft.exercises.reduce((n, e) => n + (e.sets || []).filter(s => s.done).length, 0)
+        const mins = Math.max(0, Math.round((Date.now() - Date.parse(draft.startedAt)) / 60000))
+        const ago = mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} d ago`
+        return (
+          <div className="card" style={{ marginBottom: 16, borderColor: 'var(--green)', background: 'rgba(34,197,94,0.06)' }}>
+            <div style={{ fontWeight: 700, marginBottom: 2 }}>⏱ Workout in progress</div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text2)', marginBottom: 10 }}>
+              {draft.name || 'Workout'} · {draft.exercises.length} exercise{draft.exercises.length === 1 ? '' : 's'} · {done}/{sets} sets done · started {ago}
+            </div>
+            {consumedPlan && (
+              <div style={{ fontSize: '0.75rem', color: 'var(--yellow)', marginBottom: 10 }}>
+                Finish or discard it to start the planned session you just picked.
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={resume}>▶ Resume</button>
+              <button className="btn btn-secondary" onClick={() => {
+                if (!confirm('Discard the workout in progress?')) return
+                storage.clearActiveWorkout(); setDraft(null)
+                if (consumedPlan) { setResuming(false); setView('new') }
+              }}>{consumedPlan ? 'Discard & start plan' : 'Discard'}</button>
+            </div>
+          </div>
+        )
+      })()}
+
       {/* New session CTA */}
       <button
         className="btn btn-primary btn-full"
         style={{ marginBottom: 16, padding: 16, fontSize: '1rem' }}
-        onClick={() => setView('new')}
+        onClick={() => startNew(() => { setConsumedPlan(null); onPreloadConsumed?.() })}
       >
         <IconPlus /> Start New Session
       </button>
@@ -166,7 +227,7 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
                   <button onClick={() => { if (confirm(`Delete "${r.name}"?`)) deleteRoutine(r.id) }} style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: '0.8rem' }}>🗑️</button>
                 </div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text3)', margin: '2px 0 10px' }}>{r.exercises.length} exercises</div>
-                <button className="btn btn-secondary btn-full" style={{ padding: '8px', fontSize: '0.8rem' }} onClick={() => { setRepeatEx(buildRoutine(r)); setView('new') }}>▶ Start</button>
+                <button className="btn btn-secondary btn-full" style={{ padding: '8px', fontSize: '0.8rem' }} onClick={() => startNew(() => setRepeatEx(buildRoutine(r)))}>▶ Start</button>
               </div>
             ))}
           </div>
@@ -174,6 +235,24 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
       </div>
 
       {buildingRoutine && <RoutineBuilder onSave={addRoutine} onClose={() => setBuildingRoutine(false)} />}
+
+      {/* History search */}
+      {sessions.length > 0 && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+          <input className="input" type="search" placeholder="🔍 Search workouts or exercises" aria-label="Search workout history"
+            value={query} onChange={e => setQuery(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+          <select className="input" aria-label="Filter by muscle" value={muscle} onChange={e => setMuscle(e.target.value)} style={{ width: 120, flexShrink: 0 }}>
+            <option value="">All muscles</option>
+            {Object.entries(MUSCLE_GROUPS).map(([id, m]) => <option key={id} value={id}>{m.label}</option>)}
+          </select>
+        </div>
+      )}
+      {(q || muscle) && (
+        <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginBottom: 10 }}>
+          {filtered.length} of {sessions.length} workouts ·{' '}
+          <button onClick={() => { setQuery(''); setMuscle('') }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--green)', cursor: 'pointer', fontSize: 'inherit' }}>clear</button>
+        </div>
+      )}
 
       {/* History */}
       {sessions.length === 0 ? (
@@ -188,7 +267,7 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
             <div className="section-title">{date}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {daySessions.map(session => (
-                <SessionCard key={session.id} session={session} onClick={() => { setActiveSession(session); setView('detail') }} />
+                <SessionCard key={session.id} session={session} unit={profile?.unit || 'kg'} onClick={() => { setActiveSession(session); setView('detail') }} />
               ))}
             </div>
           </div>
@@ -198,7 +277,7 @@ export default function WorkoutLog({ onNavigate, preloadedPlan, onPreloadConsume
   )
 }
 
-function SessionCard({ session, onClick }) {
+function SessionCard({ session, onClick, unit = 'kg' }) {
   const muscles = [...new Set(session.exercises.flatMap(e => [e.primaryMuscle]))]
   const duration = session.duration ? `${session.duration}m` : ''
   const vol = session.totalVolume
@@ -221,7 +300,7 @@ function SessionCard({ session, onClick }) {
         {muscles.slice(0, 4).map(m => (
           <span key={m} className="badge badge-green" style={{ textTransform: 'capitalize' }}>{m.replace('_', ' ')}</span>
         ))}
-        {vol > 0 && <span className="badge badge-blue">{vol >= 1000 ? `${(vol/1000).toFixed(1)}k` : vol} kg vol</span>}
+        {vol > 0 && <span className="badge badge-blue">{vol >= 1000 ? `${(vol/1000).toFixed(1)}k` : vol} {unit} vol</span>}
       </div>
     </div>
   )

@@ -2,17 +2,15 @@ import { useState, lazy, Suspense } from 'react'
 import { useStore } from '../../store/useStore.js'
 // three.js + react-three are ~1MB — only load them when the heatmap tab renders
 const Body3D = lazy(() => import('./Body3D.jsx'))
-import BodyStatsPanel from './BodyStatsPanel.jsx'
 import { getMuscleVolume, getMuscleStatus, getMuscleDetail } from '../../utils/heatmap.js'
 import { MUSCLE_GROUPS, RP_VOLUME } from '../../data/muscles.js'
 import { getCurrentWeek } from '../../utils/milestones.js'
 import { getWeekRange, weekRangeLabel, sessionsInWeek, muscleVolumeForSessions } from '../../utils/weekly.js'
 import WeeklySummary from './WeeklySummary.jsx'
-import HunterStatus from '../Hunter/HunterStatus.jsx'
 import { structuralRiskScore } from '../../utils/balance.js'
 import { getWeekScheduleData } from '../../utils/recommendations.js'
-import Compete from '../Compete/Compete.jsx'
 import Settings from '../Settings/Settings.jsx'
+import { createPortal } from 'react-dom'
 import Today from '../Today/Today.jsx'
 
 
@@ -128,7 +126,7 @@ function WeekSchedule({ sessions, profile }) {
                   <div style={{ fontSize: '0.8125rem', color: 'var(--text2)', margin: '4px 0' }}>
                     {session.exercises?.length || 0} exercises · {(session.exercises || []).reduce((s, e) => s + (e.sets?.length || 0), 0)} sets
                     {session.duration ? ` · ${session.duration} min` : ''}
-                    {session.totalVolume > 0 ? ` · ${session.totalVolume >= 1000 ? `${(session.totalVolume/1000).toFixed(1)}k` : session.totalVolume} kg` : ''}
+                    {session.totalVolume > 0 ? ` · ${session.totalVolume >= 1000 ? `${(session.totalVolume/1000).toFixed(1)}k` : session.totalVolume} ${profile?.unit || 'kg'}` : ''}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {muscles.map(m => (
@@ -170,11 +168,11 @@ const LEGEND = [
   { color: 'rgba(239,68,68,0.8)', label: 'Overtrained' },
 ]
 
-export default function Dashboard({ onNavigate, onStartSession }) {
-  const { profile, sessions, goals, nutritionLogs } = useStore()
+// Training analysis (this week's calendar, muscle heatmap, balance, volume) —
+// shown under Stats → Training.
+export function TrainingPanel({ onNavigate }) {
+  const { profile, sessions, goals } = useStore()
   const [activeMuscle, setActiveMuscle] = useState(null)
-  const [tab, setTab] = useState('today') // today | heatmap | schedule | compete | stats
-  const [showSettings, setShowSettings] = useState(false)
 
   const goalId = profile?.physiqueGoal || 'overall_size'
   const customWeights = Object.keys(goals).length > 0 ? goals : null
@@ -204,29 +202,7 @@ export default function Dashboard({ onNavigate, onStartSession }) {
   const rpZone = activeMuscle ? RP_VOLUME[activeMuscle] : null
 
   return (
-    <div className="page fade-in">
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <div className="hud-eyebrow" style={{ marginBottom: 3 }}>System Online</div>
-            <h1>{profile?.name ? profile.name : 'Hunter'}</h1>
-            <p>{weeksLeft > 0 ? `Week ${currentWeek} · ${weeksLeft} weeks left` : `Program complete · ${targetWeeks} weeks`}</p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* Risk gauge */}
-            <div style={{ textAlign: 'center', background: 'var(--bg2)', border: `1px solid ${risk.color}22`, borderRadius: 10, padding: '8px 12px', minWidth: 64 }}>
-              <div style={{ fontSize: '1.125rem', fontWeight: 700, color: risk.color }}>{risk.score}</div>
-              <div style={{ fontSize: '0.625rem', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Risk</div>
-              <div style={{ fontSize: '0.625rem', color: risk.color, fontWeight: 600 }}>{risk.level}</div>
-            </div>
-            {/* Settings */}
-            <button onClick={() => setShowSettings(true)} style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 10, width: 38, height: 44, fontSize: '1.1rem', cursor: 'pointer', color: 'var(--text2)' }} aria-label="Settings">⚙️</button>
-          </div>
-        </div>
-      </div>
-
-      {showSettings && <Settings onClose={() => setShowSettings(false)} />}
-
+    <div className="fade-in">
       {/* Quick stats */}
       <div className="grid-3" style={{ marginBottom: 20 }}>
         <div className="stat-block">
@@ -235,7 +211,7 @@ export default function Dashboard({ onNavigate, onStartSession }) {
         </div>
         <div className="stat-block">
           <div className="val" style={{ color: 'var(--sys)', textShadow: '0 0 16px rgba(56,189,248,0.5)' }}>{totalVolume7 >= 1000 ? `${(totalVolume7/1000).toFixed(1)}k` : totalVolume7}</div>
-          <div className="lbl">Volume kg</div>
+          <div className="lbl">Volume {profile?.unit || 'kg'}</div>
         </div>
         <div className="stat-block">
           <div className="val" style={{ color: 'var(--sys2)', textShadow: '0 0 16px rgba(129,140,248,0.5)' }}>{Object.values(muscleVolume).filter(v => v > 0).length}</div>
@@ -243,33 +219,24 @@ export default function Dashboard({ onNavigate, onStartSession }) {
         </div>
       </div>
 
-      {/* Tab bar */}
-      <div style={{ display: 'flex', background: 'rgba(10,16,30,0.55)', border: '1px solid var(--border)', borderRadius: 14, padding: 4, marginBottom: 20, gap: 3, overflowX: 'auto', scrollbarWidth: 'none' }}>
-        {[['today','Home'],['status','Status'],['heatmap','Body'],['schedule','Week'],['compete','Arena'],['stats','Stats']].map(([id, label]) => {
-          const on = tab === id
-          const accent = id === 'status' ? 'var(--sys)' : 'var(--accent)'
-          return (
-            <button key={id} onClick={() => setTab(id)} style={{
-              flex: '1 0 auto', padding: '8px 10px', borderRadius: 10, border: on ? `1px solid ${accent}55` : '1px solid transparent', cursor: 'pointer',
-              background: on ? `color-mix(in srgb, ${accent} 16%, transparent)` : 'transparent',
-              color: on ? accent : 'var(--text3)', fontWeight: on ? 800 : 600, fontSize: '0.72rem', letterSpacing: '0.02em',
-              transition: 'all 0.15s', whiteSpace: 'nowrap',
-              boxShadow: on ? `0 0 14px -6px ${accent}` : 'none',
-            }}>
-              {label}
-            </button>
-          )
-        })}
+      {/* Structural risk */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+          {/* Risk gauge */}
+          <div style={{ textAlign: 'center', background: 'var(--bg2)', border: `1px solid ${risk.color}22`, borderRadius: 10, padding: '8px 12px', minWidth: 64 }}>
+            <div style={{ fontSize: '1.125rem', fontWeight: 700, color: risk.color }}>{risk.score}</div>
+            <div style={{ fontSize: '0.625rem', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Risk</div>
+            <div style={{ fontSize: '0.625rem', color: risk.color, fontWeight: 600 }}>{risk.level}</div>
+          </div>
+        <div style={{ flex: 1, fontSize: '0.78rem', color: 'var(--text2)', lineHeight: 1.45 }}>
+          Injury-risk score from your push:pull, quad:ham and rotator-cuff balance this week.
+        </div>
       </div>
 
-      {tab === 'status' && <HunterStatus />}
+      {/* This week's calendar */}
+      <WeekSchedule sessions={sessions} goals={goals} profile={profile} />
+      <div style={{ height: 20 }} />
 
-      {tab === 'today'    && <Today embedded onNavigate={onNavigate} onStartSession={onStartSession} />}
-      {tab === 'stats'    && <BodyStatsPanel profile={profile} />}
-      {tab === 'schedule' && <WeekSchedule sessions={sessions} goals={goals} profile={profile} />}
-      {tab === 'compete'  && <Compete />}
-
-      {tab === 'heatmap' && sessions.length === 0 && (
+      {sessions.length === 0 && (
         <div style={{ textAlign: 'center', padding: '48px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
           <div style={{ fontSize: '3rem' }}>🗺️</div>
           <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>No training data yet</div>
@@ -282,7 +249,7 @@ export default function Dashboard({ onNavigate, onStartSession }) {
         </div>
       )}
 
-      {tab === 'heatmap' && sessions.length > 0 && (
+      {sessions.length > 0 && (
         <>
           {/* High-level weekly summaries (live current week + auto-saved past weeks) */}
           <WeeklySummary />
@@ -442,6 +409,37 @@ export default function Dashboard({ onNavigate, onStartSession }) {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+// ── Home: today's mission, quests and fuel ───────────────────────────────────
+export default function Dashboard({ onNavigate, onStartSession }) {
+  const { profile } = useStore()
+  const [showSettings, setShowSettings] = useState(false)
+  const rawWeek     = profile ? getCurrentWeek(profile.startDate) : 1
+  const targetWeeks = profile?.targetWeeks || 12
+  const currentWeek = Math.min(rawWeek, targetWeeks)
+  const weeksLeft   = Math.max(0, targetWeeks - rawWeek)
+
+  return (
+    <div className="page fade-in">
+      <div className="page-header">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div>
+            <div className="hud-eyebrow" style={{ marginBottom: 3 }}>System Online</div>
+            <h1>{profile?.name ? profile.name : 'Hunter'}</h1>
+            <p>{weeksLeft > 0 ? `Week ${currentWeek} · ${weeksLeft} weeks left` : `Program complete · ${targetWeeks} weeks`}</p>
+          </div>
+          {/* Settings */}
+            <button onClick={() => setShowSettings(true)} style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 10, width: 38, height: 44, fontSize: '1.1rem', cursor: 'pointer', color: 'var(--text2)' }} aria-label="Settings">⚙️</button>
+        </div>
+      </div>
+
+      {/* Portal: the page's fade-in transform would otherwise trap it under the nav */}
+      {showSettings && createPortal(<Settings onClose={() => setShowSettings(false)} />, document.body)}
+
+      <Today embedded onNavigate={onNavigate} onStartSession={onStartSession} />
     </div>
   )
 }

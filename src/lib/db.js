@@ -6,12 +6,12 @@ export async function loadUserData(userId) {
     supabase.from('profiles').select('data').eq('user_id', userId).maybeSingle(),
     supabase.from('workout_sessions').select('id, data').eq('user_id', userId),
     supabase.from('checkins').select('week, data').eq('user_id', userId),
-    supabase.from('goals').select('data').eq('user_id', userId).maybeSingle(),
+    supabase.from('goals').select('data, updated_at').eq('user_id', userId).maybeSingle(),
     supabase.from('nutrition_logs').select('date, data').eq('user_id', userId),
     supabase.from('measurement_history').select('id, date, metric, value, unit').eq('user_id', userId),
     supabase.from('recipes').select('data').eq('user_id', userId).maybeSingle(),
-    supabase.from('custom_exercises').select('data').eq('user_id', userId).maybeSingle(),
-    supabase.from('routines').select('data').eq('user_id', userId).maybeSingle(),
+    supabase.from('custom_exercises').select('data, updated_at').eq('user_id', userId).maybeSingle(),
+    supabase.from('routines').select('data, updated_at').eq('user_id', userId).maybeSingle(),
   ])
 
   const queryResults = [
@@ -41,6 +41,12 @@ export async function loadUserData(userId) {
     recipes:            recipesRes.data?.data || [],
     customExercises:    customExRes.data?.data || [],
     routines:           routinesRes.data?.data || [],
+    // When each whole-document value was last written to the cloud (ms, 0 = never)
+    blobTs: {
+      goals:           Date.parse(goalsRes.data?.updated_at) || 0,
+      customExercises: Date.parse(customExRes.data?.updated_at) || 0,
+      routines:        Date.parse(routinesRes.data?.updated_at) || 0,
+    },
   }
 }
 
@@ -108,6 +114,11 @@ export async function saveMeasurementEntries(userId, entries) {
   if (!entries.length) return
   const rows = entries.map(e => ({ ...e, user_id: userId }))
   const { error } = await supabase.from('measurement_history').upsert(rows)
+  if (error) throw error
+}
+
+export async function removeMeasurementEntry(userId, id) {
+  const { error } = await supabase.from('measurement_history').delete().eq('id', id).eq('user_id', userId)
   if (error) throw error
 }
 

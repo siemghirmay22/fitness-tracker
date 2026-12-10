@@ -119,7 +119,7 @@ export function buildWeekSummary(weekNo, allSessions, nutritionLogs, profile) {
   let proteinDays = 0, daysLogged = 0
   for (let d = new Date(start); d < end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
     const log = nutritionLogs?.[localDateStr(d)]
-    if (log) {
+    if (log && (typeof log.proteinHit === 'boolean' || log.meals)) {
       daysLogged++
       if (proteinHitOn(log, proteinTarget)) proteinDays++
     }

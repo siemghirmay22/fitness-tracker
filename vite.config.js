@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg'],
+      includeAssets: ['favicon.svg', 'sw-notify.js'],
       manifest: {
         name: 'FitTrack — Personalized Fitness',
         short_name: 'FitTrack',
@@ -30,6 +30,8 @@ export default defineConfig({
         // Main bundle is ~2.2MB (large exercise/food DBs) — raise the precache
         // limit so it actually gets cached & updated rather than skipped.
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // Tapping a reminder focuses/opens the app
+        importScripts: ['sw-notify.js'],
       }
     })
   ]

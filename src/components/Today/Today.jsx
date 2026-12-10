@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
 import { useStore } from '../../store/useStore.js'
 import { getProgramStatus, SPLIT_META, splitVariant, generateProgramWorkout, readinessAdjustment } from '../../utils/program.js'
-import { dailyFuelTargets } from '../../utils/nutrition.js'
+import { dailyFuelTargets, localDateStr } from '../../utils/nutrition.js'
 import { computePRs } from '../../utils/analytics.js'
 import { gameStats } from '../../utils/gamification.js'
 import { currentStreak } from '../../utils/streak.js'
@@ -11,11 +11,12 @@ import { planExercisesToSession } from '../../utils/planSession.js'
 import SystemPanel from './SystemPanel.jsx'
 import HeroBanner from './HeroBanner.jsx'
 import FuelCheckin from './FuelCheckin.jsx'
+import GameGuide from '../Hunter/GameGuide.jsx'
 
 const TODAY = new Date().toISOString().slice(0, 10)
 
 export default function Today({ onNavigate, onStartSession, embedded = false }) {
-  const { profile, sessions, nutritionLogs, measurementHistory, useStreakShield, markLevelSeen } = useStore()
+  const { profile, setProfile, sessions, nutritionLogs, measurementHistory, useStreakShield, markLevelSeen } = useStore()
   const [levelUp, setLevelUp] = useState(null)
 
   const greeting = (() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening' })()
@@ -26,7 +27,7 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
   const split = prog && !prog.notStarted && !prog.finished ? prog.split : null
   const splitMeta = split ? SPLIT_META[split] : null
   const trainedToday = sessions.some(s => s.date?.slice(0, 10) === TODAY)
-  const readiness = (() => { try { return (JSON.parse(localStorage.getItem('ft_readiness')) || {})[TODAY] || null } catch { return null } })()
+  const readiness = nutritionLogs[localDateStr()]?.readiness || null
 
   // ── Fuel: formula TDEE + weigh-in calibration offset ──
   const todaySessions = sessions.filter(s => s.date?.startsWith(TODAY))
@@ -49,11 +50,26 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
 
   // Schedule local "pull-back-in" notifications (only if user granted permission)
   const [notifPerm, setNotifPerm] = useState(notifyState())
+  const reminderHour = profile?.reminderHour ?? 18
   useEffect(() => {
     if (notifPerm !== 'granted') return
-    const aura = computeAura(sessions, profile?.game?.shieldDates || [])
-    scheduleDailyNudges({ hour: 18, trainedToday, aura, split })
-  }, [notifPerm, trainedToday, split, sessions])
+    const schedule = () => {
+      const aura = computeAura(sessions, profile?.game?.shieldDates || [])
+      scheduleDailyNudges({ hour: reminderHour, trainedToday, aura, split })
+    }
+    schedule()
+    // Background tabs throttle timers; re-arm whenever the app comes back
+    const onVisible = () => { if (document.visibilityState === 'visible') schedule() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [notifPerm, trainedToday, split, sessions, reminderHour]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // One-time explainer of XP / coins / rank / aura
+  const [showGuide, setShowGuide] = useState(() => !profile?.game?.guideSeen)
+  const closeGuide = () => {
+    setShowGuide(false)
+    if (profile && !profile.game?.guideSeen) setProfile({ ...profile, game: { ...(profile.game || {}), guideSeen: true } })
+  }
   const enableNotifs = async () => setNotifPerm(await requestNotify())
 
   const body = (
@@ -69,6 +85,8 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
           <button className="btn btn-primary" style={{ minWidth: 200 }} onClick={() => setLevelUp(null)}>Let's go 💪</button>
         </div>
       )}
+
+      {showGuide && !levelUp && <GameGuide onClose={closeGuide} />}
 
       {/* ── HERO — rank, power, today's mission ── */}
       {(() => {
@@ -98,7 +116,7 @@ export default function Today({ onNavigate, onStartSession, embedded = false }) 
       {notifPerm === 'default' && (
         <div className="card" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
           <span style={{ fontSize: '1.5rem' }}>🔔</span>
-          <div style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text2)' }}>Let the System summon you — daily mission reminders & aura-danger alerts.</div>
+          <div style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text2)' }}>Let the System summon you: a workout reminder at {reminderHour > 12 ? `${reminderHour - 12} pm` : reminderHour === 12 ? '12 pm' : `${reminderHour} am`} and an evening aura alert (change the time in Settings).</div>
           <button className="btn btn-secondary" style={{ flexShrink: 0, padding: '8px 14px', fontSize: '0.8rem' }} onClick={enableNotifs}>Enable</button>
         </div>
       )}

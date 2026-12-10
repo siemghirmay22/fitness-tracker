@@ -37,6 +37,7 @@ describe('session storage ordering', () => {
     const logs = storage.getNutritionLogs()
     expect(logs['2026-12-09'].proteinHit).toBe(true)
     expect(logs['2026-12-09'].meals.lunch).toHaveLength(1)
-    expect(logs['2026-12-10']).toEqual({ proteinHit: false })
+    expect(logs['2026-12-10']).toMatchObject({ proteinHit: false })
+    expect(logs['2026-12-10']._ts).toBeGreaterThan(0)   // stamped for sync merge
   })
 })

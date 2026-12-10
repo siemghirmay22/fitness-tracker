@@ -171,6 +171,33 @@ Fuel now only tells you *what to eat*, never *what you ate*. **This is most like
 
 ---
 
+> **Update 2026-12-10 (second pass): most of the list above is now done.**
+> - **Workout drafts.** A new or catch-up session autosaves to `ft_active_workout` on every change. Log reopens it after a reload or tab switch and shows a "Workout in progress" banner (Resume / Discard). The nav shows a dot while a draft exists. Starting a different session asks before discarding the draft.
+> - **Sync no longer overwrites.** Sign-in and Retry merge by id or key (`src/lib/syncMerge.js`): where both sides have a record, the newer `_ts` wins; anything that exists only locally and was never synced gets uploaded; local deletions are tombstoned so the other side can't bring them back. Goals, custom exercises and routines merge by `updated_at`.
+> - **Data fixes.**
+>   - Weigh-ins and measurements can be deleted (Stats → Body → "edit history").
+>   - Readiness lives in the daily log, so it syncs, exports and resets. The old `ft_readiness` key is migrated.
+>   - Lift maxes roll back when a PR session is edited or deleted (`utils/liftMaxes.js`).
+>   - Fixed a bug where lbs users' maxes were ×2.2. It is repaired once on load.
+>   - "kg" labels now follow the unit setting.
+> - **Navigation.**
+>   - Home = Today only.
+>   - Stats = Training (week calendar, heatmap, balance) · Body · Lifts · Physique · Insights.
+>   - Plan = Program · Auto · Goals.
+>   - Hunter = Status · Arena (leaderboards, achievements, shop). Guests can use achievements and the shop.
+> - **Nice-to-haves.**
+>   - Per-exercise "How to" with a form-demo link.
+>   - History search and muscle filter.
+>   - Workouts/measurements CSV export in Settings.
+>   - A "How the game works" explainer, shown once and available from Hunter.
+>   - Reminders are now shown through the service worker, which works on Android and lets a tap open the app. The time can be set in Settings, and reminders re-arm when the app comes back to the foreground.
+>
+> **Still open:**
+> - True background push. Reminders only fire if the app is open or recently backgrounded; scheduled delivery needs a push server (Supabase Edge Function + Web Push/VAPID).
+> - `measurement_history` has no RLS UPDATE policy, so upserting edited rows can fail.
+> - Measurement lengths are stored with the weight unit.
+> - Most date keys are still UTC.
+
 ## 7. Suggested order of attack
 1. **Persist the active workout** to localStorage and offer "Resume workout?" (small change, big payoff).
 2. **Fix sync merge** so local-only items survive a pull.

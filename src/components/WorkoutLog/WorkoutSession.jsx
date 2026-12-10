@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useStore } from '../../store/useStore.js'
+import { storage } from '../../store/storage.js'
 import { EXERCISES } from '../../data/exercises.js'
 import { MUSCLE_GROUPS } from '../../data/muscles.js'
 import { epley1RM } from '../../utils/calculations.js'
@@ -12,6 +13,7 @@ import ShadowDuel from './ShadowDuel.jsx'
 import VictoryScreen from './VictoryScreen.jsx'
 import { loadFactor, hasLoadOffset } from '../../utils/effectiveLoad.js'
 import { dumbbellLevelWeight } from '../../utils/dumbbellLevels.js'
+import { applySessionMaxes } from '../../utils/liftMaxes.js'
 
 function genId() { return Math.random().toString(36).slice(2) }
 function formatDateInput(date) {
@@ -120,6 +122,7 @@ function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, is
   const [showTimer, setShowTimer] = useState(false)
   const [timerSecs, setTimerSecs] = useState(90)
   const [showPlates, setShowPlates] = useState(false)
+  const [showHowTo, setShowHowTo] = useState(false)
 
   const ex = EXERCISES.find(e => e.id === exercise.exerciseId) || {
     name: exercise.name,
@@ -190,6 +193,25 @@ function ExerciseBlock({ exercise, onUpdate, onDelete, defaultRest, lastPerf, is
           </div>
         </div>
         {!isView && <button className="btn btn-ghost" style={{ padding: 6, color: 'var(--red)', flexShrink: 0 }} onClick={onDelete}><IconTrash /></button>}
+      </div>
+
+      {/* How-to: coaching cue + a demo search */}
+      <div style={{ marginBottom: 8 }}>
+        <button onClick={() => setShowHowTo(o => !o)} aria-expanded={showHowTo}
+          style={{ background: 'none', border: 'none', padding: 0, fontSize: '0.72rem', color: 'var(--text3)', cursor: 'pointer' }}>
+          {showHowTo ? '▾ How to' : 'ⓘ How to'}
+        </button>
+        {showHowTo && (
+          <div style={{ marginTop: 6, background: 'var(--bg3)', borderRadius: 8, padding: '8px 10px', fontSize: '0.78rem', color: 'var(--text2)', lineHeight: 1.5 }}>
+            {ex?.notes || 'No coaching cue saved for this exercise yet.'}
+            <div style={{ marginTop: 6 }}>
+              <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${ex?.name || exercise.name} proper form`)}`}
+                target="_blank" rel="noopener noreferrer" style={{ color: 'var(--green)', fontWeight: 600, textDecoration: 'none' }}>
+                ▶ Watch form demos ↗
+              </a>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Shadow Duel — live battle vs your previous performance */}
@@ -335,11 +357,13 @@ function SessionSummary({ exercises, unit }) {
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export default function WorkoutSession({ mode, session: initialSession, onDone, initialExercises, initialDate, initialName, isCatchup = false, onRepeat }) {
+export default function WorkoutSession({ mode, session: initialSession, onDone, initialExercises, initialDate, initialName, isCatchup: isCatchupProp = false, onRepeat, draft = null }) {
   const { addSession, deleteSession, updateSession, sessions, profile, setProfile } = useStore()
+  const isCatchup = draft ? Boolean(draft.isCatchup) : isCatchupProp
 
   // Build initial exercises from either a pre-loaded plan or an existing session
   const buildInitialExercises = () => {
+    if (draft?.exercises?.length) return draft.exercises
     if (initialExercises?.length) return initialExercises
     if (initialSession?.exercises) {
       return (initialSession.exercises || []).map(e => ({ ...e, sets: (e.sets || []).map(s => ({ ...s, id: s.id || genId() })) }))
@@ -347,16 +371,31 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
     return []
   }
 
-  const [name, setName]         = useState(initialSession?.name || initialName || (initialExercises?.length ? 'Planned Session' : ''))
-  const [sessionDate, setSessionDate] = useState(initialDate || formatDateInput(new Date()))
+  const [name, setName]         = useState(draft?.name ?? (initialSession?.name || initialName || (initialExercises?.length ? 'Planned Session' : '')))
+  const [sessionDate, setSessionDate] = useState(draft?.sessionDate || initialDate || formatDateInput(new Date()))
   const [exercises, setExercises] = useState(buildInitialExercises)
   const [showPicker, setShowPicker] = useState(false)
-  const [startTime]             = useState(new Date())
+  const [startTime]             = useState(() => (draft?.startedAt ? new Date(draft.startedAt) : new Date()))
   const [saving, setSaving]     = useState(false)
   const [feedback, setFeedback] = useState(null)
   const [editing, setEditing]   = useState(false)
 
   const isView = mode === 'view' && !editing
+
+  // Persist the in-progress workout on every change (new sessions only), so
+  // switching tabs, reloading or the OS killing the app never loses it.
+  useEffect(() => {
+    if (mode !== 'new' || saving || feedback) return
+    if (exercises.length === 0) { storage.clearActiveWorkout(); return }
+    storage.setActiveWorkout({ name, sessionDate, exercises, startedAt: startTime.toISOString(), isCatchup })
+  }, [mode, name, sessionDate, exercises, saving, feedback]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const discardNew = () => {
+    const doneSets = exercises.reduce((n, e) => n + e.sets.filter(s => s.done).length, 0)
+    if (exercises.length && !confirm(`Discard this workout?${doneSets ? ` ${doneSets} completed set${doneSets > 1 ? 's' : ''} will be lost.` : ''}`)) return
+    storage.clearActiveWorkout()
+    onDone()
+  }
 
   const addExercise = (ex) => {
     const lastPerf = getLastPerf(ex.id, sessions)
@@ -386,24 +425,9 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
       bestE1RM: bestE1RM(ex.sets, loadFactor(EXERCISES.find(e => e.id === ex.exerciseId) || ex)),
     }))
 
-    // Update profile.liftMaxes with any new PRs on the 5 key lifts
-    const liftMap = { squat: ['squat','barbell_squat'], bench: ['bench_press','db_bench'], deadlift: ['deadlift','conventional_deadlift'], row: ['barbell_row','db_row','pendlay_row'], ohp: ['ohp','db_ohp'] }
-    if (profile) {
-      const newMaxes = { ...(profile.liftMaxes || {}) }
-      let updated = false
-      for (const [liftKey, exIds] of Object.entries(liftMap)) {
-        const match = exercisesWithE1RM.find(e => exIds.includes(e.exerciseId))
-        if (match?.bestE1RM) {
-          const bwKg = profile.unit === 'kg' ? profile.bodyweight : profile.bodyweight / 2.2046
-          const e1rmUnit = profile.unit === 'kg' ? match.bestE1RM : match.bestE1RM * 2.2046
-          if (!newMaxes[liftKey] || e1rmUnit > newMaxes[liftKey]) {
-            newMaxes[liftKey] = +e1rmUnit.toFixed(1)
-            updated = true
-          }
-        }
-      }
-      if (updated) setProfile({ ...profile, liftMaxes: newMaxes })
-    }
+    // Raise key-lift maxes on new PRs (e1RM is already in the profile's unit)
+    const raised = applySessionMaxes(profile, { exercises: exercisesWithE1RM })
+    if (raised) setProfile(raised)
 
     const session = {
       id: genId(),
@@ -416,6 +440,7 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
     }
     // Compute coach feedback BEFORE adding (so priorSessions excludes this one)
     const fb = profile ? postSessionFeedback(session, sessions, profile) : null
+    storage.clearActiveWorkout()
     addSession(session)
     if (fb) setFeedback(fb)
     else onDone()
@@ -459,7 +484,7 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
 
       {/* Header */}
       <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0 }}>
-        <button className="btn btn-ghost" style={{ padding: 8 }} onClick={onDone}><IconChevronLeft /></button>
+        <button className="btn btn-ghost" style={{ padding: 8 }} onClick={onDone} aria-label={mode === 'new' ? 'Back (workout stays in progress)' : 'Back'}><IconChevronLeft /></button>
         {isView ? (
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 600 }}>{initialSession?.name || 'Workout'}</div>
@@ -560,7 +585,7 @@ export default function WorkoutSession({ mode, session: initialSession, onDone, 
             {exercises.reduce((s,e) => s + e.sets.length, 0)} sets complete
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn-secondary" style={{ flex: '0 0 auto' }} onClick={editing ? cancelEdit : onDone}>Cancel</button>
+            <button className="btn btn-secondary" style={{ flex: '0 0 auto' }} onClick={editing ? cancelEdit : discardNew}>{editing ? 'Cancel' : 'Discard'}</button>
             <button className="btn btn-primary" style={{ flex: 1 }} onClick={editing ? commitEdit : saveSession} disabled={exercises.length === 0 || !sessionDate || saving}>
               <IconCheck /> {editing ? 'Save Changes' : 'Finish & Save'}
             </button>

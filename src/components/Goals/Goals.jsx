@@ -3,7 +3,7 @@ import { useStore } from '../../store/useStore.js'
 import { MUSCLE_GROUPS, PHYSIQUE_GOALS, GOAL_MUSCLE_WEIGHTS } from '../../data/muscles.js'
 import { IconCheck } from '../shared/Icons.jsx'
 
-export default function Goals() {
+export default function Goals({ embedded = false }) {
   const { profile, setProfile, goals, setGoals } = useStore()
   const [activeGoal, setActiveGoal] = useState(profile?.physiqueGoal || 'overall_size')
   const [weights, setWeights] = useState({})
@@ -39,11 +39,13 @@ export default function Goals() {
   }
 
   return (
-    <div className="page fade-in">
-      <div className="page-header">
-        <h1>Physique Goals</h1>
-        <p>Customize your target muscle priorities.</p>
-      </div>
+    <div className={embedded ? 'fade-in' : 'page fade-in'}>
+      {!embedded && (
+        <div className="page-header">
+          <h1>Physique Goals</h1>
+          <p>Customize your target muscle priorities.</p>
+        </div>
+      )}
 
       {/* Goal presets */}
       <div className="section">

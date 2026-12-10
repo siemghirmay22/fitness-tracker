@@ -9,6 +9,7 @@ const KEYS = {
   CUSTOM_EX:   'ft_custom_exercises',
   ROUTINES:    'ft_routines',
   WEEK_SUMMARIES: 'ft_week_summaries',
+  ACTIVE_WORKOUT: 'ft_active_workout',
 }
 
 function get(key) {
@@ -63,8 +64,10 @@ export const storage = {
   getGoals: () => get(KEYS.GOALS) || {},
   setGoals: (g) => set(KEYS.GOALS, g),
 
-  // Nutrition logs: { [dateStr]: { proteinHit?, meals?, extraActivities? } } (meals/activities = legacy logger data)
+  // Daily logs (synced as nutrition_logs): { [dateStr]: { proteinHit?, readiness?, _ts, meals?, extraActivities? } }
+  // meals/extraActivities are legacy food-logger data
   getNutritionLogs: () => get(KEYS.NUTRITION) || {},
+  setNutritionLogs: (all) => set(KEYS.NUTRITION, all),
   setNutritionLog: (dateStr, log) => {
     const all = get(KEYS.NUTRITION) || {}
     all[dateStr] = log
@@ -74,7 +77,7 @@ export const storage = {
   // (keeps any legacy meals from the old food logger intact).
   setProteinHit: (dateStr, hit) => {
     const all = get(KEYS.NUTRITION) || {}
-    all[dateStr] = { ...(all[dateStr] || {}), proteinHit: hit }
+    all[dateStr] = { ...(all[dateStr] || {}), proteinHit: hit, _ts: Date.now() }
     set(KEYS.NUTRITION, all)
   },
 
@@ -88,6 +91,23 @@ export const storage = {
   },
   removeMeasurementEntry: (id) => {
     storage.setMeasurementHistory(storage.getMeasurementHistory().filter(e => e.id !== id))
+  },
+
+  // Daily readiness check lives in the same synced per-day log
+  setReadiness: (dateStr, readiness) => {
+    const all = get(KEYS.NUTRITION) || {}
+    all[dateStr] = { ...(all[dateStr] || {}), readiness, _ts: Date.now() }
+    set(KEYS.NUTRITION, all)
+  },
+  // One-time move of the old device-only 'ft_readiness' map into daily logs
+  migrateReadiness: () => {
+    const old = get('ft_readiness')
+    if (!old || typeof old !== 'object') return false
+    const all = get(KEYS.NUTRITION) || {}
+    Object.entries(old).forEach(([d, r]) => { if (r && !all[d]?.readiness) all[d] = { ...(all[d] || {}), readiness: r } })
+    set(KEYS.NUTRITION, all)
+    localStorage.removeItem('ft_readiness')
+    return true
   },
 
   // Recipes (legacy, read-only): kept so old data still syncs and exports
@@ -108,6 +128,16 @@ export const storage = {
   // Weekly summaries archive: [{ week, label, headline, focus, sessionCount, volume, prs, onTrack, behind, proteinDays, ... }]
   getWeekSummaries: () => get(KEYS.WEEK_SUMMARIES) || [],
   setWeekSummaries: (s) => set(KEYS.WEEK_SUMMARIES, s),
+
+  // In-progress (unsaved) workout: { name, sessionDate, exercises, startedAt, isCatchup, updatedAt }.
+  // Written on every edit so leaving the tab, a reload or the OS killing the
+  // PWA never loses a session. Device-local on purpose (not synced).
+  getActiveWorkout: () => {
+    const d = get(KEYS.ACTIVE_WORKOUT)
+    return d && Array.isArray(d.exercises) ? d : null
+  },
+  setActiveWorkout: (d) => set(KEYS.ACTIVE_WORKOUT, { ...d, updatedAt: Date.now() }),
+  clearActiveWorkout: () => localStorage.removeItem(KEYS.ACTIVE_WORKOUT),
 
   clearAll: () => Object.values(KEYS).forEach(k => localStorage.removeItem(k)),
 }

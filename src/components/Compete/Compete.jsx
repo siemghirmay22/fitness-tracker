@@ -279,17 +279,17 @@ export default function Compete() {
     getLeagueMemberIds(activeLeague.id).then(ids => setLeagueMembers(new Set(ids))).catch(() => setLeagueMembers(new Set()))
   }, [activeLeague])
 
-  if (!user) {
-    return (
+  // Leaderboards and leagues need an account; achievements and the shop are
+  // local, so guests still get those.
+  const signInCard = (
       <div style={{ textAlign: 'center', padding: '40px 24px' }}>
         <div style={{ fontSize: 48, marginBottom: 16 }}>🏆</div>
         <h2 style={{ marginBottom: 8 }}>Sign In to Compete</h2>
         <p style={{ color: 'var(--text2)', fontSize: '0.9rem' }}>
-          Create an account to appear on the leaderboard, earn achievements, and join friend leagues.
+          Sign in to appear on the leaderboard and join friend leagues. Achievements and the shop work without one.
         </p>
       </div>
-    )
-  }
+  )
 
   // Filter to active league members (if any), then sort by category
   const scoped = (activeLeague && leagueMembers) ? board.filter(r => leagueMembers.has(r.user_id)) : board
@@ -320,7 +320,9 @@ export default function Compete() {
       {view === 'achievements' && <AchievementsView />}
       {view === 'shop' && <ShopView />}
 
-      {view === 'leaderboard' && <>
+      {view === 'leaderboard' && !user && signInCard}
+
+      {view === 'leaderboard' && user && <>
       {showLeagueModal && <LeagueModal userId={user.id} onClose={() => setShowLeagueModal(false)} onChanged={loadLeagues} />}
 
       {/* League selector */}

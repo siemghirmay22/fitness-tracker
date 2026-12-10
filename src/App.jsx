@@ -2,6 +2,7 @@ import { useState, useEffect, lazy, Suspense } from 'react'
 import { useStore } from './store/useStore.js'
 import { THEMES } from './utils/gamification.js'
 import { StoreProvider } from './store/StoreProvider.jsx'
+import { storage } from './store/storage.js'
 import Dashboard from './components/Dashboard/Dashboard.jsx'
 import Nav from './components/shared/Nav.jsx'
 
@@ -10,7 +11,7 @@ import Nav from './components/shared/Nav.jsx'
 const Onboarding      = lazy(() => import('./components/Onboarding/Onboarding.jsx'))
 const WorkoutLog      = lazy(() => import('./components/WorkoutLog/WorkoutLog.jsx'))
 const Progress        = lazy(() => import('./components/Progress/Progress.jsx'))
-const Goals           = lazy(() => import('./components/Goals/Goals.jsx'))
+const HunterHub       = lazy(() => import('./components/Hunter/HunterHub.jsx'))
 const Recommendations = lazy(() => import('./components/Recommendations/Recommendations.jsx'))
 
 function TabFallback() {
@@ -85,6 +86,9 @@ function AppInner() {
     document.documentElement.dataset.device = device
   }, [device])
 
+  // Unsaved workout waiting on the Log tab → dot on the nav button
+  const workoutActive = tab !== 'workout' && Boolean(storage.getActiveWorkout())
+
   // Loading spinner
   if (!loaded) {
     return (
@@ -150,7 +154,7 @@ function AppInner() {
 
       {/* Desktop sidebar nav is portaled to <body> (see Nav.jsx) so the #root
           transform that constrains modals doesn't displace it. */}
-      {isDesktop && <Nav active={tab} onNavigate={setTab} variant="desktop" />}
+      {isDesktop && <Nav active={tab} onNavigate={setTab} variant="desktop" workoutActive={workoutActive} />}
 
       <Suspense fallback={<TabFallback />}>
         {tab === 'dashboard'  && <ErrorBoundary fallbackLabel="Dashboard"><Dashboard onSignOut={signOut} onNavigate={setTab} onStartSession={handleStartSession} /></ErrorBoundary>}
@@ -163,12 +167,12 @@ function AppInner() {
             />
           </ErrorBoundary>
         )}
-        {tab === 'progress'   && <ErrorBoundary fallbackLabel="Progress"><Progress /></ErrorBoundary>}
-        {tab === 'goals'      && <ErrorBoundary fallbackLabel="Goals"><Goals /></ErrorBoundary>}
+        {tab === 'progress'   && <ErrorBoundary fallbackLabel="Stats"><Progress onNavigate={setTab} /></ErrorBoundary>}
+        {tab === 'hunter'     && <ErrorBoundary fallbackLabel="Hunter"><HunterHub /></ErrorBoundary>}
         {tab === 'recommend'  && <ErrorBoundary fallbackLabel="Recommendations"><Recommendations onStartSession={handleStartSession} /></ErrorBoundary>}
       </Suspense>
 
-      {!isDesktop && <Nav active={tab} onNavigate={setTab} />}
+      {!isDesktop && <Nav active={tab} onNavigate={setTab} workoutActive={workoutActive} />}
     </>
   )
 }

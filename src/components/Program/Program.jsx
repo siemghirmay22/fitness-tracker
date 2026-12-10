@@ -9,10 +9,7 @@ import { planExercisesToSession } from '../../utils/planSession.js'
 import { MUSCLE_GROUPS } from '../../data/muscles.js'
 import { getWeekRange, getCurrentWeek, sessionsInWeek } from '../../utils/weekly.js'
 
-const TODAY_STR = new Date().toISOString().slice(0, 10)
-const readKey = 'ft_readiness'
-const getReadiness = (d) => { try { return (JSON.parse(localStorage.getItem(readKey)) || {})[d] || null } catch { return null } }
-const setReadiness = (d, v) => { const all = (() => { try { return JSON.parse(localStorage.getItem(readKey)) || {} } catch { return {} } })(); all[d] = v; localStorage.setItem(readKey, JSON.stringify(all)) }
+import { localDateStr } from '../../utils/nutrition.js'
 
 // ── Readiness check (3 sliders) ───────────────────────────────────────────────
 function ReadinessCheck({ onSave }) {
@@ -52,7 +49,7 @@ function ReadinessCheck({ onSave }) {
       </div>
 
       <button className="btn btn-primary btn-full" style={{ marginTop: 14 }}
-        onClick={() => onSave({ score, sleep, soreness, energy, date: TODAY_STR })}>
+        onClick={() => onSave({ score, sleep, soreness, energy, date: localDateStr() })}>
         Save & See Today's Workout
       </button>
     </div>
@@ -61,9 +58,10 @@ function ReadinessCheck({ onSave }) {
 
 // ── Main Program view ─────────────────────────────────────────────────────────
 export default function Program({ onStartSession }) {
-  const { profile, setProfile, sessions = [] } = useStore()
+  const { profile, setProfile, sessions = [], nutritionLogs = {}, setReadiness } = useStore()
   const [showAllWeeks, setShowAllWeeks] = useState(false)
-  const [readiness, setReadinessState] = useState(() => getReadiness(TODAY_STR))
+  const TODAY_STR = localDateStr()
+  const readiness = nutritionLogs[TODAY_STR]?.readiness || null
   const [redoReadiness, setRedoReadiness] = useState(false)
 
   const program = profile?.program
@@ -142,7 +140,7 @@ export default function Program({ onStartSession }) {
   const workout = isRest ? [] : generateProgramWorkout(split, weekPlan, variant, adj)
   const progressPct = Math.round((week - 1) / program.totalWeeks * 100)
 
-  const handleSaveReadiness = (r) => { setReadiness(TODAY_STR, r); setReadinessState(r); setRedoReadiness(false) }
+  const handleSaveReadiness = (r) => { setReadiness(TODAY_STR, r); setRedoReadiness(false) }
 
   return (
     <div>

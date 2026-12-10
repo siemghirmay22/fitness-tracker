@@ -15,11 +15,17 @@ export async function requestNotify() {
   try { return await Notification.requestPermission() } catch { return 'denied' }
 }
 
-function fire(title, body) {
+// Show through the service worker when there is one: Android Chrome (and
+// installed PWAs generally) reject `new Notification()`, and SW notifications
+// can reopen the app when tapped (see public/sw-notify.js).
+async function fire(title, body) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  const opts = { body, icon: '/favicon.svg', badge: '/favicon.svg', tag: 'arise', data: { url: '/' } }
   try {
-    if (Notification.permission !== 'granted') return
-    new Notification(title, { body, icon: '/favicon.svg', badge: '/favicon.svg', tag: 'arise' })
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null
+    if (reg?.showNotification) { await reg.showNotification(title, opts); return }
   } catch {}
+  try { new Notification(title, opts) } catch {}
 }
 
 // Schedule the day's nudges. Clears any prior schedule first (idempotent).

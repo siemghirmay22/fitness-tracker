@@ -9,9 +9,12 @@ import { IconPlus, IconCheck, IconArrowDown } from '../shared/Icons.jsx'
 import { e1rmTrend, topTrackedExercises, detectPlateau, weeklyVolumeSeries, bestWorstWeeks, gainRate, projectStrength, computePRs, exerciseDetail } from '../../utils/analytics.js'
 import { currentStreak } from '../../utils/streak.js'
 import { localDateStr } from '../../utils/nutrition.js'
+import { setManualMax } from '../../utils/liftMaxes.js'
 import CheckInModal from './CheckInModal.jsx'
 import EditMeasurementModal from './EditMeasurementModal.jsx'
 import ExerciseDetailModal from './ExerciseDetailModal.jsx'
+import { TrainingPanel } from '../Dashboard/Dashboard.jsx'
+import BodyStatsPanel from '../Dashboard/BodyStatsPanel.jsx'
 
 // ── Rep-max calculator tool ───────────────────────────────────────────────────
 function RepMaxCalc({ unit }) {
@@ -103,6 +106,35 @@ function MetricChart({ data, dataKey, targetKey, label, color = '#22c55e', unit 
   )
 }
 
+
+// ── Entry list with delete (fix a mistyped weigh-in or measurement) ──────────
+function HistoryList({ history, metric, label, onDelete }) {
+  const [open, setOpen] = useState(false)
+  const recs = history.filter(r => r.metric === metric).sort((a, b) => b.date.localeCompare(a.date))
+  if (!recs.length) return null
+  return (
+    <div style={{ marginTop: 6 }}>
+      <button onClick={() => setOpen(o => !o)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--text3)', fontSize: '0.72rem', cursor: 'pointer' }}>
+        {open ? '▾ Hide entries' : `▸ ${recs.length} entr${recs.length === 1 ? 'y' : 'ies'} · edit history`}
+      </button>
+      {open && (
+        <div style={{ marginTop: 6, maxHeight: 220, overflowY: 'auto' }}>
+          {recs.map(r => (
+            <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--bg3)', fontSize: '0.8rem' }}>
+              <span style={{ flex: 1, color: 'var(--text2)' }}>{new Date(`${r.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+              <span style={{ fontWeight: 600 }}>{r.value} {r.unit || ''}</span>
+              <button
+                aria-label={`Delete ${label} entry from ${r.date}`}
+                onClick={() => { if (confirm(`Delete ${label} ${r.value} ${r.unit || ''} from ${r.date}?`)) onDelete(r.id) }}
+                style={{ background: 'none', border: 'none', color: 'var(--red)', cursor: 'pointer', fontSize: '0.85rem', padding: '0 4px' }}
+              >🗑</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ── Measurement history mini-chart ────────────────────────────────────────────
 function HistorySparkline({ history, metric, color = 'var(--green)' }) {
@@ -329,9 +361,9 @@ const CALORIC_MODES = [
   { id: 'cut',             label: 'Cut',             emoji: '🎯', desc: '−400 kcal deficit', mult: 0.3 },
 ]
 
-export default function Progress() {
-  const { profile, setProfile, checkins, addCheckin, sessions, measurementHistory, addMeasurementEntry } = useStore()
-  const [tab, setTab] = useState('body') // body | lifts | composition
+export default function Progress({ onNavigate }) {
+  const { profile, setProfile, checkins, addCheckin, sessions, measurementHistory, addMeasurementEntry, removeMeasurementEntry } = useStore()
+  const [tab, setTab] = useState('training') // training | body | lifts | composition | insights
   const [showCheckin, setShowCheckin] = useState(false)
   const [editing, setEditing] = useState(null) // { metric, label, currentValue, unit, type }
 
@@ -346,7 +378,7 @@ export default function Progress() {
     } else if (editing.type === 'body') {
       setProfile({ ...profile, measurements: { ...(profile.measurements || {}), [metric]: newValue } })
     } else if (editing.type === 'lift') {
-      setProfile({ ...profile, liftMaxes: { ...(profile.liftMaxes || {}), [metric]: newValue } })
+      setProfile(setManualMax(profile, metric, newValue))
     }
   }
 
@@ -423,7 +455,8 @@ export default function Progress() {
         bfEst = navyBF(waistCI, neck_cm, ht_cm, profile.gender || 'male', 0)
     } catch {}
     const { lbm, fat } = lbmAndFat(bwKg, bfEst)
-    return { week: ci.week, lbm: +lbm.toFixed(1), fat: +fat.toFixed(1) }
+    const toUnit = profile.unit === 'lbs' ? 2.2046 : 1   // math is in kg; show in the user's unit
+    return { week: ci.week, lbm: +(lbm * toUnit).toFixed(1), fat: +(fat * toUnit).toFixed(1) }
   })
 
   const trainingLevel = detectTrainingLevel(profile.liftMaxes, bw_kg)
@@ -442,7 +475,7 @@ export default function Progress() {
       <div className="page-header">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <h1>Progress</h1>
+            <h1>Stats</h1>
             <p>{programDone ? `Program complete · ${targetWeeks} weeks` : `Week ${currentWeek} of ${targetWeeks}`}</p>
           </div>
           <button className="btn btn-primary" style={{ padding: '10px 16px', fontSize: '0.875rem' }} onClick={() => setShowCheckin(true)}>
@@ -535,7 +568,7 @@ export default function Progress() {
         </div>
         <div style={{ fontSize: '0.8125rem', color: 'var(--text2)' }}>
           {remainingKg > 0
-            ? `~${remainingKg}kg of lean mass remaining before genetic ceiling`
+            ? `~${profile.unit === 'lbs' ? +(remainingKg * 2.2046).toFixed(1) : remainingKg}${profile.unit} of lean mass remaining before genetic ceiling`
             : 'You\'re at or beyond your estimated natural potential 🏆'}
         </div>
         {(() => {
@@ -579,12 +612,14 @@ export default function Progress() {
 
       {/* Tab bar */}
       <div style={{ display: 'flex', background: 'var(--bg3)', borderRadius: 999, padding: 3, marginBottom: 20, gap: 2 }}>
-        {[['body', 'Body'], ['lifts', 'Lifts'], ['composition', 'Comp'], ['insights', '📊 Insights']].map(([id, label]) => (
+        {[['training', 'Training'], ['body', 'Body'], ['lifts', 'Lifts'], ['composition', 'Physique'], ['insights', 'Insights']].map(([id, label]) => (
           <button key={id} onClick={() => setTab(id)} style={{ flex: 1, padding: '8px 4px', borderRadius: 999, border: 'none', cursor: 'pointer', background: tab === id ? 'var(--bg2)' : 'transparent', color: tab === id ? 'var(--text)' : 'var(--text3)', fontWeight: tab === id ? 600 : 400, fontSize: '0.8125rem', transition: 'all 0.15s', whiteSpace: 'nowrap' }}>
             {label}
           </button>
         ))}
       </div>
+
+      {tab === 'training' && <TrainingPanel onNavigate={onNavigate} />}
 
       {tab === 'insights' && <InsightsTab sessions={sessions} profile={profile} measurementHistory={measurementHistory} />}
 
@@ -601,6 +636,7 @@ export default function Progress() {
             </div>
             <MetricChart data={chartData} dataKey="actualBW" targetKey="targetBW" label="Bodyweight" unit={profile.unit} />
             <HistorySparkline history={measurementHistory} metric="bodyweight" />
+            <HistoryList history={measurementHistory} metric="bodyweight" label="Bodyweight" onDelete={removeMeasurementEntry} />
           </div>
 
           {Object.entries(MEASURE_LABELS).map(([k, label]) => (
@@ -614,6 +650,7 @@ export default function Progress() {
               </div>
               <MetricChart data={chartData} dataKey={`actual_${k}`} targetKey={`target_${k}`} label={label} color="#3b82f6" />
               <HistorySparkline history={measurementHistory} metric={k} color="#3b82f6" />
+              <HistoryList history={measurementHistory} metric={k} label={label} onDelete={removeMeasurementEntry} />
             </div>
           ))}
         </>
@@ -640,6 +677,7 @@ export default function Progress() {
                 </div>
                 <MetricChart data={chartData} dataKey={`actual_${k}`} targetKey={`target_${k}`} label={label} color="#a78bfa" unit={profile.unit} />
                 <HistorySparkline history={measurementHistory} metric={k} color="#a78bfa" />
+                <HistoryList history={measurementHistory} metric={k} label={label} onDelete={removeMeasurementEntry} />
               </div>
             )
           })}
@@ -683,8 +721,8 @@ export default function Progress() {
                 return (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginTop: 16 }}>
                     {[
-                      { label: 'Lean Mass', value: `${last.lbm}kg`, color: 'var(--green)' },
-                      { label: 'Fat Mass',  value: `${last.fat}kg`, color: '#f87171' },
+                      { label: 'Lean Mass', value: `${last.lbm}${profile.unit}`, color: 'var(--green)' },
+                      { label: 'Fat Mass',  value: `${last.fat}${profile.unit}`, color: '#f87171' },
                       { label: 'Body Fat',  value: `${bfPct}%`,     color: 'var(--text)' },
                     ].map(stat => (
                       <div key={stat.label} style={{ background: 'var(--bg3)', borderRadius: 'var(--radius-sm)', padding: '10px 8px', textAlign: 'center' }}>
@@ -731,6 +769,7 @@ export default function Progress() {
               )
             })}
           </div>
+          <div style={{ marginTop: 16 }}><BodyStatsPanel profile={profile} /></div>
         </>
       )}
     </div>

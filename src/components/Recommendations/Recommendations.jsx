@@ -10,6 +10,7 @@ import { planExercisesToSession } from '../../utils/planSession.js'
 import { getRegion, getEmphasis, weeklyDelta, groupedAlternatives, represcribe, suggestComplementary, analyzeCoverage } from '../../utils/variations.js'
 import { detectTrainingLevel } from '../../utils/milestones.js'
 import Program from '../Program/Program.jsx'
+import Goals from '../Goals/Goals.jsx'
 import { getProgramStatus } from '../../utils/program.js'
 import WeekPlanner from './WeekPlanner.jsx'
 
@@ -731,7 +732,7 @@ function FuelCard() {
 export default function Recommendations({ onStartSession }) {
   const { profile, sessions, goals } = useStore()
   const [sessionTypeId, setSessionTypeId] = useState('standard')
-  const [mode, setMode] = useState(profile?.program ? 'program' : 'auto') // 'auto' | 'program'
+  const [mode, setMode] = useState(profile?.program ? 'program' : 'auto') // 'auto' | 'program' | 'goals'
 
   if (!profile) {
     return (
@@ -768,14 +769,22 @@ export default function Recommendations({ onStartSession }) {
         <p>Smart sessions — adapts to your recovery, goals &amp; time.</p>
       </div>
 
-      {/* Mode toggle: Auto vs 3-Month Program */}
-      <div style={{ display: 'flex', background: 'var(--bg3)', borderRadius: 999, padding: 3, marginBottom: 20, gap: 2 }}>
-        {[['auto', '⚡ Auto Session'], ['program', '📋 3-Month Program']].map(([id, label]) => (
+      {/* Mode toggle: one plan source at a time, plus the goals that drive both */}
+      <div style={{ display: 'flex', background: 'var(--bg3)', borderRadius: 999, padding: 3, marginBottom: 8, gap: 2 }}>
+        {[['program', '📋 Program'], ['auto', '⚡ Auto'], ['goals', '🎯 Goals']].map(([id, label]) => (
           <button key={id} onClick={() => setMode(id)} style={{ flex: 1, padding: '9px', borderRadius: 999, border: 'none', cursor: 'pointer', background: mode === id ? 'var(--bg2)' : 'transparent', color: mode === id ? 'var(--green)' : 'var(--text3)', fontWeight: mode === id ? 700 : 400, fontSize: '0.8125rem', transition: 'all 0.15s' }}>
             {label}
           </button>
         ))}
       </div>
+
+      <div style={{ fontSize: '0.74rem', color: 'var(--text3)', marginBottom: 18, lineHeight: 1.5, padding: '0 4px' }}>
+        {mode === 'program' && 'A fixed 12-week push/pull/legs block. Follow it day by day; missed days shift automatically.'}
+        {mode === 'auto' && 'No fixed plan: builds the best session for today from what you’ve trained this week and your recovery.'}
+        {mode === 'goals' && 'Which muscles matter most to you. Both the Program and Auto use these priorities.'}
+      </div>
+
+      {mode === 'goals' && <Goals embedded />}
 
       {mode === 'program' && <Program onStartSession={onStartSession} />}
 
