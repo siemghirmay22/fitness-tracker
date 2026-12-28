@@ -44,15 +44,13 @@ describe('leaderboard', () => {
     const stats = computeLeaderboardStats(cheat, [], [])
     expect(stats.benchPR).toBeLessThanOrEqual(600)
   })
-  it('includes a DOTS score', () => {
-    const stats = computeLeaderboardStats(profile, [], [])
-    expect(stats.dots).toBeGreaterThan(0)
-  })
-  it('does not publish bodyweight or weight changes', () => {
+  it('does not publish bodyweight or anything that reveals it', () => {
     const stats = computeLeaderboardStats(profile, [], [])
     expect(stats).not.toHaveProperty('bodyweight')
     expect(stats).not.toHaveProperty('weightChangeWeek')
     expect(stats).not.toHaveProperty('weightChangeMonth')
+    expect(stats).not.toHaveProperty('dots')
+    expect(LEADERBOARD_CATEGORIES.map(c => c.id)).not.toContain('dots')
   })
   it('climb hint tells you how to pass the next rank', () => {
     const board = [

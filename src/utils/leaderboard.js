@@ -1,6 +1,5 @@
 // ── Leaderboard stat computation ──────────────────────────────────────────────
 // All inputs are already in the user's chosen unit (kg or lbs).
-import { dotsScore, bigThreeTotalKg } from './strength.js'
 
 const MS_DAY = 86_400_000
 
@@ -54,7 +53,8 @@ function calcStreak(sessions) {
 const CAP = { lift: 600, volumeWeek: 200000, sessionsWeek: 21, sessionsMonth: 90, streak: 366 }
 const clamp = (v, max) => Math.max(0, Math.min(v || 0, max))
 
-// These stats are readable by anyone, so never include bodyweight or weight changes.
+// These stats are readable by anyone, so never include bodyweight, weight changes
+// or DOTS (bodyweight can be worked out from DOTS and the lift records).
 export function computeLeaderboardStats(profile, sessions, checkins) {
   const liftMaxes = profile?.liftMaxes || {}
   const unit = profile?.unit || 'kg'
@@ -76,7 +76,6 @@ export function computeLeaderboardStats(profile, sessions, checkins) {
     benchPR:          bestLift('bench'),
     squatPR:          bestLift('squat'),
     deadliftPR:       bestLift('deadlift'),
-    dots:             dotsScore(bigThreeTotalKg(profile), unit === 'lbs' ? (profile?.bodyweight||0)/2.2046 : (profile?.bodyweight||0), profile?.gender || 'male'),
     unit,
   }
 }
@@ -151,16 +150,6 @@ export const LEADERBOARD_CATEGORIES = [
     key: 'sessionsMonth',
     format: v => `${v} sessions`,
     hintFn: (diff) => `Log ${Math.ceil(diff)} more session${Math.ceil(diff) !== 1 ? 's' : ''} this month`,
-    higherIsBetter: true,
-  },
-  {
-    id: 'dots',
-    label: 'Pound-for-Pound',
-    emoji: '⚖️',
-    period: 'DOTS Score',
-    key: 'dots',
-    format: v => `${v} DOTS`,
-    hintFn: (diff) => `Add ${Math.ceil(diff)} DOTS (get stronger relative to bodyweight)`,
     higherIsBetter: true,
   },
 ]

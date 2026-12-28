@@ -83,7 +83,7 @@ To use accounts and sync, create a Supabase project and put its URL and anon key
 npm test
 ```
 
-The suite has 94 tests covering the training and nutrition calculations, program logic, game rules, storage, sync merging and the workout-note parser.
+The suite has 93 tests covering the training and nutrition calculations, program logic, game rules, storage, sync merging and the workout-note parser.
 
 ## Current limitation
 
