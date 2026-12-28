@@ -38,7 +38,7 @@ The app includes a library of 768 exercises.
 
 **Sync that keeps offline work.** Signing in merges local and cloud records one by one. The newer edit wins, records that never reached the cloud are uploaded, and deletions are tracked so that another copy cannot bring them back. See [`src/lib/syncMerge.js`](src/lib/syncMerge.js).
 
-**Per-user access rules.** Row-level security policies in PostgreSQL limit profiles, workouts, check-ins, goals, daily logs and measurements to the account that owns them. Leaderboard and league tables are readable by everyone, and only the owner can change their own entries.
+**Per-user access rules.** Row-level security policies in PostgreSQL limit profiles, workouts, check-ins, goals, daily logs and measurements to the account that owns them. Leaderboard and league tables are readable by everyone, and only the owner can change their own entries. Bodyweight is kept out of them.
 
 **Smaller first load.** Most tabs, along with the 3D body, are loaded only when they are opened.
 
@@ -75,7 +75,7 @@ You need Node.js 20 or later.
 
 3. Start the app with `npm run dev` and open http://localhost:5173.
 
-To use accounts and sync, create a Supabase project and put its URL and anon key in `.env`. Then run `supabase-schema.sql` in the Supabase SQL editor, followed by the `v2` to `v5` files in order.
+To use accounts and sync, create a Supabase project and put its URL and anon key in `.env`. Then run `supabase-schema.sql` in the Supabase SQL editor, followed by the `v2` to `v6` files in order.
 
 ## Tests
 
@@ -83,7 +83,7 @@ To use accounts and sync, create a Supabase project and put its URL and anon key
 npm test
 ```
 
-The suite has 93 tests covering the training and nutrition calculations, program logic, game rules, storage, sync merging and the workout-note parser.
+The suite has 94 tests covering the training and nutrition calculations, program logic, game rules, storage, sync merging and the workout-note parser.
 
 ## Current limitation
 

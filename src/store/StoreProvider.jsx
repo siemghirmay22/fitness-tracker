@@ -183,9 +183,9 @@ export function StoreProvider({ children }) {
     lbTimerRef.current = setTimeout(() => pushLeaderboard(userRef.current.id), 3000)
   }
   function pushLeaderboard(userId) {
-    const { profile: p, sessions: s, checkins: c, measurementHistory: mh } = stateRef.current
+    const { profile: p, sessions: s, checkins: c } = stateRef.current
     if (!p) return
-    const stats = computeLeaderboardStats(p, s || [], c || [], mh || [])
+    const stats = computeLeaderboardStats(p, s || [], c || [])
     const name  = p.name || `Athlete`
     upsertLeaderboardStats(userId, name, stats).catch(e => console.warn('[lb]', e))
   }
