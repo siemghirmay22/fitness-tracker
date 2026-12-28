@@ -1,6 +1,5 @@
 // ── Leaderboard stat computation ──────────────────────────────────────────────
 // All inputs are already in the user's chosen unit (kg or lbs).
-import { dotsScore, bigThreeTotalKg } from './strength.js'
 
 const MS_DAY = 86_400_000
 
@@ -49,26 +48,14 @@ function calcStreak(sessions) {
   return streak
 }
 
-// Weight change over last N days from measurement history
-function weightChange(measurementHistory, days) {
-  const recs = measurementHistory
-    .filter(r => r.metric === 'bodyweight')
-    .sort((a, b) => a.date.localeCompare(b.date))
-  if (recs.length < 2) return 0
-  const cutoff = daysAgo(days).toISOString().slice(0, 10)
-  const recent = recs[recs.length - 1].value
-  const old = recs.find(r => r.date >= cutoff) || recs[0]
-  const change = recent - old.value
-  // cap absurd swings from bad data (±50 kg-equiv)
-  return +Math.max(-110, Math.min(110, change)).toFixed(2)
-}
-
 // ── Main export ───────────────────────────────────────────────────────────────
 // Anti-cheat sanity ceilings (well beyond world records, in kg-equivalent)
 const CAP = { lift: 600, volumeWeek: 200000, sessionsWeek: 21, sessionsMonth: 90, streak: 366 }
 const clamp = (v, max) => Math.max(0, Math.min(v || 0, max))
 
-export function computeLeaderboardStats(profile, sessions, checkins, measurementHistory) {
+// These stats are readable by anyone, so never include bodyweight, weight changes
+// or DOTS (bodyweight can be worked out from DOTS and the lift records).
+export function computeLeaderboardStats(profile, sessions, checkins) {
   const liftMaxes = profile?.liftMaxes || {}
   const unit = profile?.unit || 'kg'
   const liftCap = unit === 'lbs' ? CAP.lift * 2.2046 : CAP.lift
@@ -89,10 +76,6 @@ export function computeLeaderboardStats(profile, sessions, checkins, measurement
     benchPR:          bestLift('bench'),
     squatPR:          bestLift('squat'),
     deadliftPR:       bestLift('deadlift'),
-    bodyweight:       profile?.bodyweight || 0,
-    weightChangeWeek: weightChange(measurementHistory, 7),
-    weightChangeMonth: weightChange(measurementHistory, 30),
-    dots:             dotsScore(bigThreeTotalKg(profile), unit === 'lbs' ? (profile?.bodyweight||0)/2.2046 : (profile?.bodyweight||0), profile?.gender || 'male'),
     unit,
   }
 }
@@ -167,16 +150,6 @@ export const LEADERBOARD_CATEGORIES = [
     key: 'sessionsMonth',
     format: v => `${v} sessions`,
     hintFn: (diff) => `Log ${Math.ceil(diff)} more session${Math.ceil(diff) !== 1 ? 's' : ''} this month`,
-    higherIsBetter: true,
-  },
-  {
-    id: 'dots',
-    label: 'Pound-for-Pound',
-    emoji: '⚖️',
-    period: 'DOTS Score',
-    key: 'dots',
-    format: v => `${v} DOTS`,
-    hintFn: (diff) => `Add ${Math.ceil(diff)} DOTS (get stronger relative to bodyweight)`,
     higherIsBetter: true,
   },
 ]
